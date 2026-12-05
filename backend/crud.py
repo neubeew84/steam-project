@@ -1,0 +1,127 @@
+from fastapi import HTTPException
+from models import UserGameORM, GameORM, UserORM, GenreEnum, PlayStatusEnum
+from sqlalchemy import select, update, delete
+from sqlalchemy.orm import selectinload, Session
+
+def get_all_users(session: Session) -> list[UserORM]:
+    query = select(UserORM).options(selectinload(UserORM.games))
+    return session.execute(query).scalars().all()
+
+def get_user(session: Session, user_id: int) -> UserORM:
+    user = session.get(UserORM, user_id, options=[selectinload(UserORM.games)])
+
+    if user is None:
+        raise HTTPException(status_code=404, detail="Игрок не найден")
+    return user
+
+def create_user(session: Session, username: str) -> UserORM:
+    new_user = UserORM(username=username)
+
+    session.add(new_user)
+    session.commit()
+
+    return new_user
+
+def update_user(session: Session, user_id: int, new_username: str) -> UserORM:
+    query = (
+        update(UserORM)
+        .where(UserORM.id == user_id)
+        .values(username = new_username)
+        .returning(UserORM)
+    )
+
+    user = session.execute(query).scalar_one_or_none()
+
+    if user is None:
+        raise HTTPException(status_code=404, detail="Игрок не найден")
+    session.commit()
+    return user
+
+def delete_user(session: Session, user_id: int) -> None:
+    user = session.get(UserORM, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Игрок не найден")
+    session.delete(user)
+    session.commit()
+
+def get_all_games(session: Session) -> list[GameORM]:
+    game = select(GameORM)
+    return session.execute(game).scalars().all()
+
+def create_game(session: Session, title: str, genre: GenreEnum, release_year: int) -> GameORM:
+    game = GameORM(
+        title=title,
+        genre = genre,
+        release_year = release_year
+    )
+    session.add(game)
+    session.commit()
+    return game
+
+def delete_game(session: Session, game_id: int) -> None:
+    game = session.get(GameORM, game_id)
+    if game is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена")
+    session.delete(game)
+    session.commit()
+
+def add_game_to_user(
+        session: Session, 
+        user_id: int, 
+        game_id: int,  
+        status: PlayStatusEnum = PlayStatusEnum.backlog,
+        rating: int | None = None,
+        hours_played: int = 0
+        ) -> UserGameORM:
+    user = session.get(UserORM, user_id)
+    game = session.get(GameORM, game_id)
+
+    if user is None or game is None:
+        raise HTTPException(status_code=404, detail="Игра или игрок не найдена")
+
+    existing = session.execute(
+        select(UserGameORM).where(
+            UserGameORM.user_id == user_id,
+            UserGameORM.game_id == game_id,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=400, detail="Эта игра уже есть в библиотеке игрока")
+    
+    user_game = UserGameORM(
+        user_id=user_id,
+        game_id=game_id,
+        rating=rating, 
+        status=status, 
+        hours_played=hours_played)
+    session.add(user_game)
+    session.commit()
+    return user_game
+
+def delete_user_game(session: Session, user_game_id: int) -> None:
+    user_game = session.get(UserGameORM, user_game_id)
+    if user_game is None:
+        raise HTTPException(status_code=404, detail="Игра или игрок не найдена")
+    session.delete(user_game)
+    session.commit()
+
+def update_user_game(
+        session: Session, 
+        user_game_id: int,  
+        status: PlayStatusEnum | None = PlayStatusEnum.backlog, 
+        rating: int | None = None,
+        hours_played: int | None = None) -> UserGameORM:
+    user_game = session.get(UserGameORM, user_game_id)
+
+    if user_game is None:
+        raise HTTPException(status_code=404, detail="Запись в библиотеке не найдена")
+
+    if rating is not None:
+        user_game.rating = rating
+    if status is not None:
+        user_game.status = status
+    if hours_played is not None:
+        user_game.hours_played = hours_played
+
+    session.commit()
+    return user_game
