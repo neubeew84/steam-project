@@ -51,4 +51,7 @@ def downgrade() -> None:
     op.drop_table('user_games')
     op.drop_table('users')
     op.drop_table('games')
+    if op.get_bind().dialect.name == 'postgresql':
+        for name in ('playstatusenum', 'genreenum'):
+            sa.Enum(name=name).drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###

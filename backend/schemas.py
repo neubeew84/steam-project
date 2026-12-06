@@ -14,11 +14,6 @@ class GameRead(GameCreate):
 class UserCreate(BaseModel):
     username: str
 
-class UserRead(UserCreate):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    games: list[GameRead] = []
-
 class UserGameCreate(BaseModel):
     user_id: int
     game_id: int
@@ -37,3 +32,12 @@ class UserGameUpdate(BaseModel):
     status: PlayStatusEnum | None = None
     rating: int | None = None
     hours_played: int | None = None
+
+class LibraryItemRead(UserGameRead):
+    game: GameRead
+
+class UserRead(UserCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    games: list[GameRead] = []
+    library: list[LibraryItemRead]

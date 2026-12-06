@@ -1080,7 +1080,7 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <script>
-    const API = "http://127.0.0.1:8000";
+    const API = window.location.protocol === "file:" ? "http://127.0.0.1:8000" : window.location.origin;
     let users = [];
     let games = [];
     let selectedUserId = null;

@@ -4,11 +4,11 @@ from sqlalchemy import select, update, delete
 from sqlalchemy.orm import selectinload, Session
 
 def get_all_users(session: Session) -> list[UserORM]:
-    query = select(UserORM).options(selectinload(UserORM.games))
+    query = select(UserORM).options(selectinload(UserORM.games), selectinload(UserORM.library).selectinload(UserGameORM.game))
     return session.execute(query).scalars().all()
 
 def get_user(session: Session, user_id: int) -> UserORM:
-    user = session.get(UserORM, user_id, options=[selectinload(UserORM.games)])
+    user = session.get(UserORM, user_id, options=[selectinload(UserORM.games), selectinload(UserORM.library).selectinload(UserGameORM.game)])
 
     if user is None:
         raise HTTPException(status_code=404, detail="Игрок не найден")
