@@ -1,6 +1,6 @@
 from fastapi import HTTPException
 from models import UserGameORM, GameORM, UserORM, GenreEnum, PlayStatusEnum
-from sqlalchemy import select, update, delete
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload, Session
 
 def get_all_users(session: Session) -> list[UserORM]:
@@ -108,7 +108,7 @@ def delete_user_game(session: Session, user_game_id: int) -> None:
 def update_user_game(
         session: Session, 
         user_game_id: int,  
-        status: PlayStatusEnum | None = PlayStatusEnum.backlog, 
+        status: PlayStatusEnum | None = None, 
         rating: int | None = None,
         hours_played: int | None = None) -> UserGameORM:
     user_game = session.get(UserGameORM, user_game_id)

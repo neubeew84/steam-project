@@ -1,9 +1,16 @@
 from sqlalchemy.orm import sessionmaker, Session
-from sqlalchemy import create_engine
+import os
+from sqlalchemy import URL, create_engine
 from collections.abc import Generator
 
 
-DATABASE_URL = "sqlite:///gamevault.db"
+DATABASE_URL = os.environ.get("DATABASE_URL") or URL.create(
+    "postgresql+psycopg",
+    username="gamevault",
+    password=os.environ.get("POSTGRES_PASSWORD", "gamevault"),
+    host=os.environ.get("POSTGRES_HOST", "localhost"),
+    database="gamevault",
+).render_as_string(hide_password=False)
 engine  = create_engine(DATABASE_URL)
 session_factory = sessionmaker(bind = engine, expire_on_commit=False)
 
