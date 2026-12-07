@@ -1,39 +1,41 @@
-from pydantic import ConfigDict, BaseModel
+from pydantic import ConfigDict, BaseModel, Field
 from models import GenreEnum, PlayStatusEnum
 
 class GameCreate(BaseModel):
-    title: str
+    title: str = Field(..., min_length=1, max_length=100)
     genre: GenreEnum
     release_year: int
 
 class GameRead(GameCreate):
     model_config = ConfigDict(from_attributes=True)
-    id: int
-    # users: list[UserRead] = []
-
-class UserCreate(BaseModel):
-    username: str
-
-class UserRead(UserCreate):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    games: list[GameRead] = []
-
-class UserGameCreate(BaseModel):
-    user_id: int
-    game_id: int
-    status: PlayStatusEnum = PlayStatusEnum.backlog
-    rating: int | None = None
-    hours_played: int = 0
+    id: int = Field(..., ge=1)
 
 class UserGameRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    id: int
+    id: int = Field(..., ge=1)
     status: PlayStatusEnum
     rating: int | None = None
     hours_played: int
+    game: GameRead
+
+class UserGameCreate(BaseModel):
+    user_id: int = Field(..., ge=1)
+    game_id: int = Field(..., ge=1)
+    status: PlayStatusEnum = PlayStatusEnum.backlog
+    rating: int | None = Field(default = None, ge=0, le=10, description="Оценка от 0 до 10")
+    hours_played: int = Field(default=0, ge=0)
+
 
 class UserGameUpdate(BaseModel):
     status: PlayStatusEnum | None = None
-    rating: int | None = None
-    hours_played: int | None = None
+    rating: int | None = Field(default = None, ge=0, le=10, description="Оценка от 0 до 10")
+    hours_played: int | None = Field(default = None, ge=0)
+
+
+class UserCreate(BaseModel):
+    username: str = Field(..., min_length=2, max_length=20)
+
+class UserRead(UserCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int = Field(..., ge=1)
+    library: list[UserGameRead] = Field(default_factory=list)
