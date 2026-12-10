@@ -1,0 +1,24 @@
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-gamevault}"
+    depends_on:
+      - postgres
+
+  postgres:
+    image: postgres:18-alpine
+    ports: 
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: gamevault
+      POSTGRES_DB: gamevault
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-gamevault}"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+volumes:
+  postgres_data:
