@@ -11,3 +11,8 @@ docker compose up -d --build
 ```
 
 Открой `frontend/index.html` через Live Server в VS Code. [Документация API](http://localhost:8000/docs).
+
+При первом запуске PostgreSQL иногда поднимается дольше, чем бэкенд. Если в логах бэкенда появилось Connection refused, подожди пару секунд и перезапусти его:
+```sh
+docker compose restart backend
+```
