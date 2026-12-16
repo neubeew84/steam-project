@@ -48,11 +48,13 @@ def get_all_games(session: Session) -> list[GameORM]:
     game = select(GameORM)
     return session.execute(game).scalars().all()
 
-def create_game(session: Session, title: str, genre: GenreEnum, release_year: int) -> GameORM:
+def create_game(session: Session, title: str, genre: GenreEnum, release_year: int, rawg_id: int | None = None, cover_url: str | None = None) -> GameORM:
     game = GameORM(
         title=title,
         genre = genre,
-        release_year = release_year
+        release_year = release_year,
+        rawg_id=rawg_id,
+        cover_url=cover_url
     )
     session.add(game)
     session.commit()
@@ -125,3 +127,13 @@ def update_user_game(
 
     session.commit()
     return user_game
+
+def get_game_by_title(session: Session, title: str) -> GameORM | None:
+    game = select(GameORM).where(GameORM.title == title)
+
+    return session.execute(game).scalar_one_or_none()
+
+def get_game_by_rawg_id(session: Session, rawg_id: int) -> GameORM | None:
+    game = select(GameORM).where(GameORM.rawg_id == rawg_id)
+
+    return session.execute(game).scalar_one_or_none()

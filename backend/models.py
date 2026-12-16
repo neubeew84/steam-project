@@ -36,6 +36,8 @@ class GameORM(Base):
     user_links: Mapped[list["UserGameORM"]] = relationship(
         back_populates="game", cascade="all, delete-orphan"
     )
+    rawg_id: Mapped[int | None] = mapped_column(unique=True)
+    cover_url: Mapped[str | None]
 
 class UserGameORM(Base):
     __tablename__ = "user_games"

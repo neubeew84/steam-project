@@ -1,14 +1,16 @@
 const API = "http://localhost:8000";
 let users = [];
 let games = [];
+let recommendedGames = [];
+let lastSearchItems = [];
 let selectedUserId = null;
 let activeGenre = "all";
 
 const GENRE_STYLES = {
-  shooter: "linear-gradient(135deg, #472015 0%, #a34021 55%, #1b2838 100%)",
-  rpg: "linear-gradient(135deg, #2d194d 0%, #6832a8 55%, #16202d 100%)",
-  strategy: "linear-gradient(135deg, #133e38 0%, #227d69 55%, #16202d 100%)",
-  indie: "linear-gradient(135deg, #1b3b66 0%, #2d73ff 55%, #16202d 100%)"
+  shooter: "linear-gradient(135deg, #451a1a 0%, #991b1b 55%, #0f172a 100%)",
+  rpg: "linear-gradient(135deg, #2e1065 0%, #6d28d9 55%, #0f172a 100%)",
+  strategy: "linear-gradient(135deg, #064e3b 0%, #059669 55%, #0f172a 100%)",
+  indie: "linear-gradient(135deg, #172554 0%, #2563eb 55%, #0f172a 100%)"
 };
 
 function escapeHtml(str) {
@@ -20,7 +22,15 @@ function escapeHtml(str) {
 }
 
 function getCoverGradient(genre) {
-  return GENRE_STYLES[genre] || "linear-gradient(135deg, #2a475e 0%, #171a21 100%)";
+  return GENRE_STYLES[genre] || "linear-gradient(135deg, #1e293b 0%, #0f172a 100%)";
+}
+
+function getCoverBackground(game) {
+  if (game.cover_url) {
+    const safeUrl = encodeURI(game.cover_url).replace(/'/g, "%27");
+    return `url('${safeUrl}') center/cover no-repeat, ${getCoverGradient(game.genre)}`;
+  }
+  return getCoverGradient(game.genre);
 }
 
 function showToast(title, subtitle, isError = false) {
@@ -54,6 +64,18 @@ function switchTab(tab) {
   document.getElementById("tab-store").classList.toggle("active", tab === "store");
   document.getElementById("view-library").style.display = tab === "library" ? "flex" : "none";
   document.getElementById("view-store").style.display = tab === "store" ? "flex" : "none";
+}
+
+function goToRawgSearch() {
+  switchTab("store");
+  document.getElementById("rawgSearchInput").focus();
+}
+
+function clearRawgResults() {
+  lastSearchItems = [];
+  document.getElementById("rawgResultsWrap").style.display = "none";
+  document.getElementById("rawgResultsList").innerHTML = "";
+  document.getElementById("rawgSearchInput").value = "";
 }
 
 function openModal(id) {
@@ -122,7 +144,7 @@ async function loadAll() {
     [users, games] = await Promise.all([usersRes.json(), gamesRes.json()]);
 
     dot.className = "dot online";
-    statusText.textContent = "API Online";
+    statusText.textContent = "Online";
 
     if (users.length && !users.some(u => u.id === selectedUserId)) {
       selectedUserId = users[0].id;
@@ -133,9 +155,43 @@ async function loadAll() {
     return true;
   } catch (err) {
     dot.className = "dot offline";
-    statusText.textContent = "Сервер недоступен";
+    statusText.textContent = "Offline";
     renderAll();
     return false;
+  }
+}
+
+async function loadRecommendations(notify = false) {
+  const btn = document.getElementById("refreshRecsBtn");
+  const list = document.getElementById("rawgRecommendationsList");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Загрузка…";
+  }
+  if (!recommendedGames.length && list) {
+    list.innerHTML = `<div class="empty-state">Загружаем подборку популярных игр из RAWG…</div>`;
+  }
+
+  try {
+    const res = await fetch(`${API}/rawg/recommendations`);
+    if (!res.ok) throw new Error(`Статус ${res.status}`);
+    recommendedGames = await res.json();
+    renderRecommendations();
+    if (notify) {
+      showToast("Подборка обновлена", "Загружены популярные игры RAWG");
+    }
+  } catch (err) {
+    if (list && !recommendedGames.length) {
+      list.innerHTML = `<div class="empty-state">Не удалось загрузить рекомендации RAWG. Проверьте RAWG_API_KEY или подключение к сети.</div>`;
+    }
+    if (notify) {
+      showToast("Ошибка загрузки", err.message, true);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Обновить подборку";
+    }
   }
 }
 
@@ -144,6 +200,10 @@ function renderAll() {
   renderSidebar();
   renderLibrary();
   renderStore();
+  renderRecommendations();
+  if (lastSearchItems.length) {
+    renderRawgCards(lastSearchItems, document.getElementById("rawgResultsList"));
+  }
 }
 
 function renderHeaderAccount() {
@@ -200,8 +260,8 @@ function renderSidebar() {
           <div class="player-subgames">
             ${items.map(item => `
               <div class="subgame-item">
-                <span>▸ ${escapeHtml(item.game.title)}</span>
-                ${item.hours_played ? `<small style="color:#66c0f4;">${item.hours_played}ч</small>` : ""}
+                <span>${escapeHtml(item.game.title)}</span>
+                ${item.hours_played ? `<small style="color:var(--deck-cyan);">${item.hours_played}ч</small>` : ""}
               </div>
             `).join("")}
           </div>
@@ -220,7 +280,7 @@ function renderLibrary() {
 
   gameSelect.innerHTML = games.length
     ? games.map(g => `<option value="${g.id}">${escapeHtml(g.title)} (${escapeHtml(g.genre)}, ${g.release_year})</option>`).join("")
-    : `<option value="">Каталог игр пуст</option>`;
+    : `<option value="">Каталог пуст — выберите игры в Магазине</option>`;
 
   if (prevSelectedGame && games.some(g => String(g.id) === prevSelectedGame)) {
     gameSelect.value = prevSelectedGame;
@@ -232,7 +292,7 @@ function renderLibrary() {
     profileBox.innerHTML = `
       <div class="empty-state">
         <h3 style="color:#fff; margin-bottom:8px;">Нет выбранного игрока</h3>
-        <p style="margin-bottom:14px;">Создайте первого игрока, чтобы открыть его библиотеку Steam.</p>
+        <p style="margin-bottom:14px;">Создайте первого игрока, чтобы открыть его библиотеку.</p>
         <button class="btn btn-green" onclick="openModal('userModal')">+ Создать игрока</button>
       </div>
     `;
@@ -248,45 +308,53 @@ function renderLibrary() {
     ? (ratedItems.reduce((sum, item) => sum + Number(item.rating), 0) / ratedItems.length).toFixed(1)
     : "—";
 
-  subtitle.textContent = `Аккаунт: ${current.username} (ID: #${current.id})`;
+  const topWithCover = [...items]
+    .sort((a, b) => (Number(b.hours_played) || 0) - (Number(a.hours_played) || 0))
+    .find(item => item.game && item.game.cover_url);
+  const heroBgStyle = topWithCover
+    ? `background-image: url('${encodeURI(topWithCover.game.cover_url).replace(/'/g, "%27")}');`
+    : "";
+
+  subtitle.textContent = `Аккаунт: ${current.username} • ID #${current.id}`;
 
   profileBox.innerHTML = `
     <div class="profile-banner">
+      ${heroBgStyle ? `<div class="hero-backdrop" style="${heroBgStyle}"></div>` : ""}
       <div class="profile-info">
         <div class="big-avatar">${escapeHtml(current.username.slice(0, 2).toUpperCase())}</div>
         <div>
           <div class="profile-name">${escapeHtml(current.username)}</div>
-          <div class="profile-status">● В сети • GameVault Client</div>
+          <div class="profile-status">● В сети • GameVault Deck OS</div>
         </div>
       </div>
       <div class="profile-right">
         <div class="profile-stats">
           <div class="stat-box">
-            <span>Игр в библиотеке</span>
+            <span>Игры</span>
             <strong>${items.length}</strong>
           </div>
           <div class="stat-box">
-            <span>Всего часов</span>
+            <span>Часы</span>
             <strong>${totalHours}</strong>
           </div>
           <div class="stat-box">
-            <span>Средняя оценка</span>
-            <strong style="color:#f5c518;">${avgRating}</strong>
+            <span>Ср. оценка</span>
+            <strong style="color:var(--deck-gold);">${avgRating}</strong>
           </div>
           <div class="stat-box">
             <span>Уровень</span>
             <strong>${10 + items.length * 2 + Math.floor(totalHours / 10)}</strong>
           </div>
         </div>
-        <button class="btn btn-danger" onclick="deleteUser(${current.id})">Удалить игрока</button>
+        <button class="btn btn-danger" onclick="deleteUser(${current.id})">Удалить</button>
       </div>
     </div>
   `;
 
   if (!items.length) {
     grid.innerHTML = `
-      <div class="empty-state" style="grid-column: 1 / -1;">
-        У игрока <strong>${escapeHtml(current.username)}</strong> пока нет игр. Выберите игру выше и нажмите «+ В библиотеку».
+      <div class="empty-state">
+        У игрока <strong>${escapeHtml(current.username)}</strong> пока нет игр. Выберите игру выше или откройте рекомендации в Магазине.
       </div>
     `;
     return;
@@ -304,7 +372,8 @@ function renderLibrary() {
 
     return `
       <div class="game-cover-card">
-        <div class="cover-art" style="background: ${getCoverGradient(g.genre)};">
+        <div class="cover-art">
+          <div class="cover-bg-layer" style="background: ${getCoverBackground(g)};"></div>
           <div class="cover-top-bar">
             <span class="cover-genre-pill">${escapeHtml(g.genre)}</span>
             ${canEdit
@@ -319,7 +388,7 @@ function renderLibrary() {
         </div>
 
         <div class="tracker-panel">
-          <div class="tracker-row">
+          <div class="field-stack">
             <span class="tracker-label">Статус</span>
             <select id="status-${item.id}" class="mini-select status-${escapeHtml(item.status)}" ${canEdit ? "" : "disabled"}>
               <option value="backlog" ${item.status === "backlog" ? "selected" : ""}>Backlog</option>
@@ -329,20 +398,19 @@ function renderLibrary() {
             </select>
           </div>
 
-          <div class="tracker-row">
-            <span class="tracker-label">Наиграно</span>
-            <div class="hours-wrap">
+          <div class="tracker-grid-2">
+            <div class="field-stack">
+              <span class="tracker-label">Часы</span>
               <input id="hours-${item.id}" class="mini-input" type="number" min="0" value="${Number(item.hours_played) || 0}"
                 ${canEdit ? `onkeydown="if(event.key==='Enter') saveCardItem(${item.id})"` : "disabled"} />
-              <span>ч.</span>
             </div>
-          </div>
 
-          <div class="tracker-row">
-            <span class="tracker-label">Оценка</span>
-            <select id="rating-${item.id}" class="mini-select rating-select" ${canEdit ? "" : "disabled"}>
-              ${ratingOptions}
-            </select>
+            <div class="field-stack">
+              <span class="tracker-label">Оценка</span>
+              <select id="rating-${item.id}" class="mini-select rating-select" ${canEdit ? "" : "disabled"}>
+                ${ratingOptions}
+              </select>
+            </div>
           </div>
 
           ${canEdit
@@ -355,6 +423,46 @@ function renderLibrary() {
   }).join("");
 }
 
+function renderRawgCards(items, container) {
+  if (!container) return;
+  container.innerHTML = items.map(item => {
+    const inCatalog = games.some(g => g.rawg_id === item.rawg_id);
+    const year = item.released ? item.released.slice(0, 4) : "—";
+    const mainGenre = Array.isArray(item.genres) && item.genres.length ? item.genres[0] : "Indie";
+
+    return `
+      <div class="store-card rawg-highlight">
+        <div class="store-card-media">
+          <div class="cover-bg-layer" style="background: ${getCoverBackground(item)};"></div>
+          <div class="store-card-badges">
+            <span class="cover-genre-pill">${escapeHtml(mainGenre)}</span>
+            ${item.rating ? `<span class="rating-badge">★ ${item.rating}</span>` : ""}
+          </div>
+          ${item.cover_url ? "" : `<div class="store-card-fallback-title">${escapeHtml(item.title)}</div>`}
+        </div>
+        <div class="store-card-body">
+          <div>
+            <div class="store-card-title">${escapeHtml(item.title)}</div>
+            <div class="store-card-sub">Релиз: ${escapeHtml(year)}</div>
+          </div>
+          <div class="store-card-actions">
+            ${inCatalog
+              ? `<span class="owned-pill">✓ Уже в каталоге</span>`
+              : `<button class="btn btn-green btn-primary-full" onclick="importRawgGame(${item.rawg_id}, this)">+ В каталог</button>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderRecommendations() {
+  const list = document.getElementById("rawgRecommendationsList");
+  if (!list || !recommendedGames.length) return;
+  renderRawgCards(recommendedGames, list);
+}
+
 function renderStore() {
   const list = document.getElementById("storeGamesList");
   document.getElementById("gamesCount").textContent = games.length;
@@ -364,7 +472,7 @@ function renderStore() {
     : games.filter(g => g.genre === activeGenre);
 
   if (!filtered.length) {
-    list.innerHTML = `<div class="empty-state">В этой категории пока нет игр. Добавьте игру в каталог.</div>`;
+    list.innerHTML = `<div class="empty-state">В каталоге пока нет добавленных игр. Нажмите «+ В каталог» на любой карточке выше.</div>`;
     return;
   }
 
@@ -374,25 +482,26 @@ function renderStore() {
   list.innerHTML = filtered.map(g => {
     const isOwned = ownedIds.has(g.id);
     return `
-      <div class="store-row">
-        <div class="store-row-left">
-          <div class="store-capsule" style="background:${getCoverGradient(g.genre)};">
-            ${escapeHtml(g.title)}
+      <div class="store-card">
+        <div class="store-card-media">
+          <div class="cover-bg-layer" style="background: ${getCoverBackground(g)};"></div>
+          <div class="store-card-badges">
+            <span class="cover-genre-pill">${escapeHtml(g.genre)}</span>
           </div>
-          <div class="store-meta">
-            <h3>${escapeHtml(g.title)}</h3>
-            <div class="store-tags">
-              <span class="tag-pill">${escapeHtml(g.genre)}</span>
-              <span style="font-size:12px; color:var(--text-muted);">Дата выхода: ${g.release_year}</span>
-            </div>
-          </div>
+          ${g.cover_url ? "" : `<div class="store-card-fallback-title">${escapeHtml(g.title)}</div>`}
         </div>
-        <div class="store-actions">
-          ${isOwned
-            ? `<span class="tag-pill" style="background:rgba(117,176,34,0.2); color:#8ed629; padding:6px 12px;">✓ В библиотеке</span>`
-            : `<button class="btn btn-green" onclick="assignGameDirect(${g.id})">+ В библиотеку</button>`
-          }
-          <button class="btn btn-danger" title="Удалить игру из каталога" onclick="deleteGame(${g.id})">Удалить</button>
+        <div class="store-card-body">
+          <div>
+            <div class="store-card-title">${escapeHtml(g.title)}</div>
+            <div class="store-card-sub">Год выхода: ${g.release_year}</div>
+          </div>
+          <div class="store-card-actions">
+            ${isOwned
+              ? `<span class="owned-pill">✓ В библиотеке</span>`
+              : `<button class="btn btn-green btn-primary-full" onclick="assignGameDirect(${g.id})">+ В библиотеку</button>`
+            }
+            <button class="btn btn-danger btn-icon" title="Удалить игру из каталога" onclick="deleteGame(${g.id})">✕</button>
+          </div>
         </div>
       </div>
     `;
@@ -430,25 +539,6 @@ async function deleteUser(userId) {
     loadAll();
   } else {
     showToast("Ошибка удаления игрока", `Сервер вернул статус ${res.status}`, true);
-  }
-}
-
-async function createGame(e) {
-  e.preventDefault();
-  const title = document.getElementById("titleInput").value.trim();
-  const genre = document.getElementById("genreInput").value;
-  const release_year = Number(document.getElementById("yearInput").value);
-
-  const res = await fetch(`${API}/games`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, genre, release_year })
-  });
-  if (res.ok) {
-    closeModal("gameModal");
-    e.target.reset();
-    showToast("Каталог обновлён", `Игра «${title}» добавлена`);
-    loadAll();
   }
 }
 
@@ -551,20 +641,89 @@ async function removeLibraryItem(userGameId) {
   }
 }
 
+async function searchRawg() {
+  const input = document.getElementById("rawgSearchInput");
+  const btn = document.getElementById("rawgSearchBtn");
+  const wrap = document.getElementById("rawgResultsWrap");
+  const resultsBox = document.getElementById("rawgResultsList");
+  const q = input.value.trim();
+
+  if (q.length < 2) {
+    showToast("Слишком короткий запрос", "Введите минимум 2 символа для поиска", true);
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Поиск…";
+  try {
+    const res = await fetch(`${API}/rawg/search?q=${encodeURIComponent(q)}`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      showToast("Ошибка поиска RAWG", errData.detail || `Статус ${res.status}`, true);
+      return;
+    }
+
+    lastSearchItems = await res.json();
+    wrap.style.display = "flex";
+
+    if (!lastSearchItems.length) {
+      resultsBox.innerHTML = `<div class="empty-state">По запросу «${escapeHtml(q)}» в RAWG ничего не найдено.</div>`;
+      return;
+    }
+
+    renderRawgCards(lastSearchItems, resultsBox);
+  } catch (err) {
+    showToast("Ошибка сети", "Не удалось связаться с сервером", true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Найти в RAWG";
+  }
+}
+
+async function importRawgGame(rawgId, btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Импорт…";
+  }
+  try {
+    const res = await fetch(`${API}/rawg/import/${rawgId}`, { method: "POST" });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      showToast("Ошибка импорта", errData.detail || `Статус ${res.status}`, true);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "+ В каталог";
+      }
+      return;
+    }
+
+    const created = await res.json();
+    showToast("Игра импортирована", `«${created.title}» добавлена в каталог`);
+    await loadAll();
+  } catch (err) {
+    showToast("Ошибка сети", err.message, true);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "+ В каталог";
+    }
+  }
+}
+
 const refreshButton = document.getElementById("refreshGames");
 refreshButton.addEventListener("click", async () => {
   refreshButton.disabled = true;
   refreshButton.textContent = "Обновление…";
   try {
     if (await loadAll()) {
-      showToast("Список игр обновлён", "Каталог и библиотека загружены.");
+      showToast("Данные обновлены", "Каталог и библиотека синхронизированы.");
     } else {
-      showToast("Не удалось обновить игры", "Проверьте подключение к серверу.", true);
+      showToast("Ошибка обновления", "Проверьте подключение к серверу.", true);
     }
   } finally {
-    refreshButton.textContent = "Обновить игры";
+    refreshButton.textContent = "Обновить";
     refreshButton.disabled = false;
   }
 });
 
 loadAll();
+loadRecommendations();

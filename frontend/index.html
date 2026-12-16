@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GameVault — Steam Client</title>
+  <title>GameVault — Deck OS</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
         <div class="brand-logo">GV</div>
         <div>
           <span class="brand-title">GAMEVAULT</span>
-          <span class="brand-sub">STEAM CLIENT</span>
+          <span class="brand-sub">DECK OS</span>
         </div>
       </div>
 
@@ -25,7 +25,7 @@
     </div>
 
     <div class="header-right">
-      <button type="button" class="btn btn-blue" id="refreshGames">Обновить игры</button>
+      <button type="button" class="btn btn-ghost" id="refreshGames">Обновить</button>
       <div class="api-pill">
         <span class="dot" id="apiDot"></span>
         <span id="apiStatusText">Подключение...</span>
@@ -68,7 +68,7 @@
             </select>
             <input class="steam-input" id="assignHoursInput" type="number" min="0" value="0" title="Часов наиграно" placeholder="Часы" />
             <button class="btn btn-green" id="assignSubmitBtn" onclick="assignSelectedGame()">+ В библиотеку</button>
-            <button class="btn btn-ghost" onclick="openModal('gameModal')">+ Новая игра</button>
+            <button class="btn btn-ghost" onclick="goToRawgSearch()">+ Найти в RAWG</button>
           </div>
         </div>
 
@@ -82,14 +82,39 @@
 
       <section id="view-store">
         <div class="profile-banner">
-          <div>
-            <span class="tag-pill">Каталог GameVault</span>
+          <div class="store-hero-text">
+            <span class="tag-pill">Каталог RAWG</span>
             <h1>Популярное и рекомендуемое</h1>
             <p>
-              Пополняйте общий каталог игр, добавляйте их в библиотеку игрока или очищайте тестовые записи.
+              Выбирайте игры из подборки ниже или ищите любые тайтлы в базе RAWG, чтобы добавить их в каталог.
             </p>
           </div>
-          <button class="btn btn-blue" onclick="openModal('gameModal')">+ Добавить игру в каталог</button>
+        </div>
+
+        <div class="action-strip">
+          <div class="strip-label">Поиск в базе RAWG:</div>
+          <div class="action-controls" style="flex:1; max-width:560px;">
+            <input class="steam-input" id="rawgSearchInput" style="flex:1;"
+              placeholder="Введите название игры (мин. 2 символа)..."
+              onkeydown="if(event.key==='Enter') searchRawg()" />
+            <button class="btn btn-blue" id="rawgSearchBtn" onclick="searchRawg()">Найти в RAWG</button>
+          </div>
+        </div>
+
+        <div id="rawgResultsWrap" style="display:none; flex-direction:column; gap:14px;">
+          <div class="section-head">
+            <h2>Результаты поиска RAWG</h2>
+            <button class="btn btn-ghost" style="padding:5px 12px; font-size:12px;" onclick="clearRawgResults()">Очистить</button>
+          </div>
+          <div id="rawgResultsList" class="store-grid"></div>
+        </div>
+
+        <div id="rawgRecommendationsWrap" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="section-head">
+            <h2>Рекомендуемое из RAWG</h2>
+            <button class="btn btn-ghost" id="refreshRecsBtn" style="padding:5px 12px; font-size:12px;" onclick="loadRecommendations(true)">Обновить подборку</button>
+          </div>
+          <div id="rawgRecommendationsList" class="store-grid"></div>
         </div>
 
         <div class="section-head">
@@ -103,7 +128,7 @@
           </div>
         </div>
 
-        <div id="storeGamesList" class="store-list"></div>
+        <div id="storeGamesList" class="store-grid"></div>
       </section>
     </main>
   </div>
@@ -112,39 +137,12 @@
     <form class="modal-box" onsubmit="createUser(event)">
       <h3>Новый аккаунт игрока</h3>
       <div class="form-group">
-        <label>Никнейм в Steam</label>
+        <label>Никнейм</label>
         <input id="usernameInput" placeholder="Например, har1se" required />
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" onclick="closeModal('userModal')">Отмена</button>
         <button type="submit" class="btn btn-green">Создать аккаунт</button>
-      </div>
-    </form>
-  </div>
-
-  <div class="modal-backdrop" id="gameModal" onclick="closeModalOnBg(event, 'gameModal')">
-    <form class="modal-box" onsubmit="createGame(event)">
-      <h3>Добавить игру в каталог</h3>
-      <div class="form-group">
-        <label>Название игры</label>
-        <input id="titleInput" placeholder="Например, Counter-Strike 2" required />
-      </div>
-      <div class="form-group">
-        <label>Жанр</label>
-        <select id="genreInput">
-          <option value="shooter">Shooter</option>
-          <option value="rpg">RPG</option>
-          <option value="strategy">Strategy</option>
-          <option value="indie">Indie</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Год выхода</label>
-        <input id="yearInput" type="number" value="2024" min="1970" max="2030" required />
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('gameModal')">Отмена</button>
-        <button type="submit" class="btn btn-blue">Сохранить в каталог</button>
       </div>
     </form>
   </div>

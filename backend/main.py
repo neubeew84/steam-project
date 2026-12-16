@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from routers.games import router as games_router
 from routers.users import router as users_router
 from routers.usergame import router as user_game_router
-
+from routers.rawg import router as rawg_router
 
 
 app = FastAPI(title="GameVault API")
@@ -20,3 +20,4 @@ app.add_middleware(
 app.include_router(users_router)
 app.include_router(games_router)
 app.include_router(user_game_router)
+app.include_router(rawg_router)
