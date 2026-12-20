@@ -1,5 +1,6 @@
-from pydantic import ConfigDict, BaseModel, Field
+from pydantic import ConfigDict, BaseModel, Field, EmailStr, SecretStr, field_validator
 from models import GenreEnum, PlayStatusEnum
+from datetime import datetime
 
 class GameCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=100)
@@ -41,3 +42,31 @@ class UserRead(UserCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int = Field(..., ge=1)
     library: list[UserGameRead] = Field(default_factory=list)
+
+class UserRegister(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=2, max_length=20)
+    email: EmailStr
+    password: SecretStr = Field(min_length=15, max_length=128)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        if any(char.isspace() for char in value):
+            raise ValueError("Имя пользователя не должно содержать пробельные символы")
+
+        return value
+
+class UserLogin(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr
+    password: SecretStr
+
+class UserProfile(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    username: str
+    email: EmailStr
+    is_active: bool
+    is_admin: bool
+    created_at: datetime

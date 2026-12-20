@@ -1,7 +1,11 @@
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from models import UserGameORM, GameORM, UserORM, GenreEnum, PlayStatusEnum
-from sqlalchemy import select, update
+from sqlalchemy import select, update, or_
 from sqlalchemy.orm import selectinload, Session
+from sqlalchemy.exc import IntegrityError
+from schemas import UserRegister
+from security import hash_password
+from psycopg.errors import UniqueViolation
 
 def get_all_users(session: Session) -> list[UserORM]:
     query = select(UserORM).options(selectinload(UserORM.games))
@@ -137,3 +141,29 @@ def get_game_by_rawg_id(session: Session, rawg_id: int) -> GameORM | None:
     game = select(GameORM).where(GameORM.rawg_id == rawg_id)
 
     return session.execute(game).scalar_one_or_none()
+
+def register_user(session: Session, payload: UserRegister) -> UserORM:
+    plain_password = payload.password.get_secret_value()
+    hashed_password = hash_password(plain_password)
+
+    new_user = UserORM(
+        username=payload.username,
+        email=payload.email,
+        hashed_password=hashed_password    
+    )
+
+    try:
+        session.add(new_user)
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+
+        if isinstance(exc.orig, UniqueViolation):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Пользователь с таким именем или email уже существует"
+            ) from exc
+
+        raise
+
+    return new_user

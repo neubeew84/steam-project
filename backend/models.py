@@ -1,5 +1,6 @@
+from datetime import datetime
 from sqlalchemy.orm import Mapped, mapped_column, DeclarativeBase, relationship
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, String, Text, true, false, func, DateTime
 import enum 
 
 
@@ -21,9 +22,14 @@ class PlayStatusEnum(enum.Enum):
 class UserORM(Base):
     __tablename__ = "users"
 
-    username: Mapped[str] 
+    username: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
     games: Mapped[list["GameORM"]] = relationship(back_populates="users", secondary="user_games", viewonly=True)
     library: Mapped[list["UserGameORM"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
+    hashed_password: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = mapped_column(nullable=False, server_default=true())
+    is_admin: Mapped[bool] = mapped_column(nullable=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class GameORM(Base):
