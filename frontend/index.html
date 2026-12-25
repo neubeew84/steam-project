@@ -3,135 +3,182 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GameVault — Deck OS</title>
+  <meta name="theme-color" content="#101213">
+  <title>GameVault — Игровая библиотека</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-
-  <header class="steam-header">
-    <div class="header-left">
-      <div class="brand" onclick="switchTab('library')">
-        <div class="brand-logo">GV</div>
-        <div>
-          <span class="brand-title">GAMEVAULT</span>
-          <span class="brand-sub">DECK OS</span>
-        </div>
-      </div>
-
-      <nav class="nav-tabs">
-        <button class="nav-tab active" id="tab-library" onclick="switchTab('library')">Библиотека</button>
-        <button class="nav-tab" id="tab-store" onclick="switchTab('store')">Магазин</button>
+  <header class="topbar">
+    <div class="container header-inner">
+      <button class="brand" onclick="switchTab('library')" aria-label="GameVault — Библиотека">
+        <span class="logo" aria-hidden="true"></span>GameVault
+      </button>
+      <nav aria-label="Основное меню">
+        <button class="nav-tab active" id="tab-library" onclick="switchTab('library')" aria-current="page">
+          <span data-icon="library"></span>Библиотека
+        </button>
+        <button class="nav-tab" id="tab-store" onclick="switchTab('store')">
+          <span data-icon="compass"></span>Каталог
+        </button>
+        <button class="nav-tab" onclick="openPlayers()">
+          <span data-icon="players"></span>Игроки
+        </button>
       </nav>
-    </div>
-
-    <div class="header-right">
-      <button type="button" class="btn btn-ghost" id="refreshGames">Обновить</button>
-      <div class="api-pill">
-        <span class="dot" id="apiDot"></span>
-        <span id="apiStatusText">Подключение...</span>
-      </div>
-
-      <div class="account-box">
-        <div class="mini-avatar" id="topAvatar">?</div>
-        <select id="headerUserSelect" onchange="selectUser(Number(this.value))"></select>
+      <div class="header-right">
+        <button type="button" class="icon-btn" id="refreshGames" title="Обновить данные" aria-label="Обновить данные">
+          <span data-icon="refresh"></span><span class="dot" id="apiDot"></span>
+        </button>
+        <button class="account-box" id="headerAccount" hidden onclick="selectUser(signedInUser.id)">
+          <span class="avatar" id="topAvatar" aria-hidden="true"></span>
+          <span id="sessionUsername" hidden></span>
+        </button>
+        <button class="btn btn-ghost" id="sessionButton">Войти</button>
+        <button class="btn btn-primary" id="signupButton" onclick="openRegistration()">Регистрация</button>
       </div>
     </div>
   </header>
 
-  <div class="workspace">
-    <aside class="sidebar">
-      <input class="search-input" id="sidebarSearch" placeholder="Поиск игроков и игр..." oninput="renderSidebar()" />
-
-      <div class="sidebar-label">
-        <span>Аккаунты (<span id="usersCount">0</span>)</span>
-        <button class="btn btn-ghost" onclick="openRegistration()">Регистрация</button>
+  <main class="container">
+    <section id="view-library">
+      <div id="profileContainer" aria-live="polite"></div>
+      <div id="libraryCollection" hidden>
+        <aside class="shelf-filters">
+          <h2 id="collectionTitle">Коллекция</h2>
+          <div id="libraryFilters" role="group" aria-label="Статус прохождения"></div>
+          <h2>Жанры</h2>
+          <div id="libraryGenres" role="group" aria-label="Жанр игры"></div>
+          <select id="mobileStatus" aria-label="Статус прохождения"></select>
+          <select id="mobileGenre" aria-label="Жанр игры"></select>
+        </aside>
+        <div class="shelf">
+          <div id="starterHeading" hidden>
+            <h2 id="starterTitle">Популярное в RAWG</h2>
+            <button class="text-btn" id="reloadSuggestions" onclick="loadRecommendations(true)">
+              <span data-icon="refresh"></span>Обновить
+            </button>
+          </div>
+          <div class="shelf-tools">
+            <label class="search">
+              <span data-icon="search"></span>
+              <input id="librarySearch" type="search" aria-label="Поиск по библиотеке" placeholder="Поиск по библиотеке" />
+            </label>
+            <label class="sort-control">
+              <span data-icon="sort"></span>
+              <select id="librarySort" aria-label="Сортировка игр">
+                <option value="popular" hidden>По популярности</option>
+                <option value="title" selected>По названию</option>
+                <option value="hours">По времени в игре</option>
+                <option value="rating">По оценке</option>
+                <option value="year">По году выпуска</option>
+              </select>
+            </label>
+            <div class="view-switch" role="group" aria-label="Отображение игр">
+              <button aria-pressed="true" aria-label="Сетка" title="Сетка" data-icon="grid"></button>
+              <button aria-pressed="false" aria-label="Список" title="Список" data-icon="list"></button>
+            </div>
+          </div>
+          <div id="libraryGamesGrid" class="grid"></div>
+        </div>
       </div>
+    </section>
 
-      <div class="player-tree" id="playerTree"></div>
-    </aside>
-
-    <main class="content">
-      <section id="view-library">
-        <div id="profileContainer"></div>
-
-        <div class="action-strip">
-          <div id="assignStripTitle">
-            Выдать игру из каталога:
-          </div>
-          <div class="action-controls">
-            <select class="steam-select" id="assignGameSelect" onchange="syncAssignControls(true)"></select>
-            <select class="steam-select" id="assignStatusSelect" title="Статус прохождения">
-              <option value="backlog">Backlog</option>
-              <option value="playing">Playing</option>
-              <option value="completed">Completed</option>
-              <option value="dropped">Dropped</option>
-            </select>
-            <input class="steam-input" id="assignHoursInput" type="number" min="0" value="0" title="Часов наиграно" placeholder="Часы" />
-            <button class="btn btn-green" id="assignSubmitBtn" onclick="assignSelectedGame()">+ В библиотеку</button>
-            <button class="btn btn-ghost" onclick="goToRawgSearch()">+ Найти в RAWG</button>
-          </div>
-        </div>
-
+    <section id="view-store" hidden>
+      <div class="section-head catalog-head">
+        <h1>Каталог игр</h1>
+        <form class="search" onsubmit="event.preventDefault(); searchRawg()">
+          <span data-icon="search"></span>
+          <input id="rawgSearchInput" type="search" aria-label="Поиск игр в RAWG" placeholder="Поиск игр в RAWG" required minlength="2" />
+          <button class="btn btn-primary" id="rawgSearchBtn">Найти</button>
+        </form>
+      </div>
+      <div id="rawgResultsWrap" hidden>
         <div class="section-head">
-          <h2>Игры в библиотеке</h2>
-          <span id="librarySubtitle"></span>
+          <h2>Результаты поиска</h2>
+          <button class="text-btn" onclick="clearRawgResults()">Очистить</button>
         </div>
+        <div id="rawgResultsList" class="grid"></div>
+      </div>
+      <div class="section-head">
+        <h2>В каталоге <span class="count" id="gamesCount"></span></h2>
+        <div class="filters" id="genreFilters" role="group" aria-label="Жанр"></div>
+      </div>
+      <div id="storeGamesList" class="grid"></div>
+    </section>
 
-        <div id="libraryGamesGrid" class="covers-grid"></div>
-      </section>
+    <section id="rawgRecommendationsWrap" hidden>
+      <div class="section-head">
+        <h2>Популярное в RAWG</h2>
+        <button class="text-btn" id="refreshRecsBtn" onclick="loadRecommendations(true)">Обновить подборку</button>
+      </div>
+      <div id="rawgRecommendationsList" class="grid"></div>
+    </section>
+  </main>
 
-      <section id="view-store">
-        <div class="profile-banner">
-          <div class="store-hero-text">
-            <span class="tag-pill">Каталог RAWG</span>
-            <h1>Популярное и рекомендуемое</h1>
-            <p>
-              Выбирайте игры из подборки ниже или ищите любые тайтлы в базе RAWG, чтобы добавить их в каталог.
-            </p>
-          </div>
+  <dialog class="modal-box" id="playersDialog" aria-labelledby="playersTitle">
+    <div class="section-head">
+      <h2 id="playersTitle">Игроки <span class="count" id="usersCount"></span></h2>
+      <button class="icon-btn" aria-label="Закрыть" onclick="this.closest('dialog').close()"><span data-icon="close"></span></button>
+    </div>
+    <div class="search">
+      <span data-icon="search"></span>
+      <input id="playerSearch" type="search" aria-label="Поиск игроков и игр" placeholder="Поиск игроков и игр" oninput="renderPlayers()" />
+    </div>
+    <div id="playerTree"></div>
+    <button class="btn btn-ghost wide" onclick="document.getElementById('playersDialog').close(); openRegistration()">Регистрация</button>
+  </dialog>
+
+  <dialog class="modal-box" id="gameDialog" aria-labelledby="gameTitle">
+    <form id="gameForm" method="post">
+      <h2 id="gameTitle">Добавить игру</h2>
+      <div class="form-group" id="gamePicker">
+        <label for="assignGameSelect">Игра из каталога</label>
+        <select id="assignGameSelect" onchange="syncGameForm()"></select>
+      </div>
+      <div class="form-group">
+        <label for="assignStatusSelect">Статус</label>
+        <select id="assignStatusSelect"></select>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="assignHoursInput">Часы в игре</label>
+          <input type="number" min="0" id="assignHoursInput" value="0" required>
         </div>
-
-        <div class="action-strip">
-          <div class="strip-label">Поиск в базе RAWG:</div>
-          <div class="action-controls" style="flex:1; max-width:560px;">
-            <input class="steam-input" id="rawgSearchInput" style="flex:1;"
-              placeholder="Введите название игры (мин. 2 символа)..."
-              onkeydown="if(event.key==='Enter') searchRawg()" />
-            <button class="btn btn-blue" id="rawgSearchBtn" onclick="searchRawg()">Найти в RAWG</button>
-          </div>
+        <div class="form-group">
+          <label for="gameRating">Оценка</label>
+          <select id="gameRating"></select>
         </div>
+      </div>
+      <p class="form-error" id="gameError" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="removeGame">Убрать</button>
+        <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">Отмена</button>
+        <button type="submit" class="btn btn-primary" id="assignSubmitBtn">Добавить</button>
+      </div>
+    </form>
+  </dialog>
 
-        <div id="rawgResultsWrap" style="display:none; flex-direction:column; gap:14px;">
-          <div class="section-head">
-            <h2>Результаты поиска RAWG</h2>
-            <button class="btn btn-ghost" style="padding:5px 12px; font-size:12px;" onclick="clearRawgResults()">Очистить</button>
-          </div>
-          <div id="rawgResultsList" class="store-grid"></div>
+  <dialog class="modal-box" id="loginDialog" aria-labelledby="loginTitle">
+    <form id="loginForm" method="post">
+      <h2 id="loginTitle">Вход в GameVault</h2>
+      <div class="form-group">
+        <label for="loginEmail">Электронная почта</label>
+        <input id="loginEmail" name="email" type="email" autocomplete="username" required />
+      </div>
+      <div class="form-group">
+        <label for="loginPassword">Пароль</label>
+        <div class="password-field">
+          <input id="loginPassword" name="password" type="password" autocomplete="current-password"
+            spellcheck="false" autocapitalize="none" required />
+          <button type="button" class="password-toggle" aria-controls="loginPassword" aria-label="Показать пароль">Показать</button>
         </div>
-
-        <div id="rawgRecommendationsWrap" style="display:flex; flex-direction:column; gap:14px;">
-          <div class="section-head">
-            <h2>Рекомендуемое из RAWG</h2>
-            <button class="btn btn-ghost" id="refreshRecsBtn" style="padding:5px 12px; font-size:12px;" onclick="loadRecommendations(true)">Обновить подборку</button>
-          </div>
-          <div id="rawgRecommendationsList" class="store-grid"></div>
-        </div>
-
-        <div class="section-head">
-          <h2>Все игры каталога (<span id="gamesCount">0</span>)</h2>
-          <div class="store-filters">
-            <button class="filter-chip active" onclick="setGenreFilter('all', this)">Все</button>
-            <button class="filter-chip" onclick="setGenreFilter('shooter', this)">Shooter</button>
-            <button class="filter-chip" onclick="setGenreFilter('rpg', this)">RPG</button>
-            <button class="filter-chip" onclick="setGenreFilter('strategy', this)">Strategy</button>
-            <button class="filter-chip" onclick="setGenreFilter('indie', this)">Indie</button>
-          </div>
-        </div>
-
-        <div id="storeGamesList" class="store-grid"></div>
-      </section>
-    </main>
-  </div>
+      </div>
+      <p class="form-error" id="loginError" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="loginDialog.close()">Отмена</button>
+        <button type="submit" class="btn btn-primary">Войти</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="modal-box" id="registrationDialog" aria-labelledby="registrationTitle">
     <form id="registrationForm" method="post">
@@ -148,14 +195,17 @@
       </div>
       <div class="form-group">
         <label for="passwordInput">Пароль</label>
-        <input id="passwordInput" name="password" type="password" autocomplete="new-password"
-          minlength="8" maxlength="128" required aria-describedby="passwordHint" />
+        <div class="password-field">
+          <input id="passwordInput" name="password" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="none"
+            minlength="8" maxlength="128" required aria-describedby="passwordHint" />
+          <button type="button" class="password-toggle" aria-controls="passwordInput" aria-label="Показать пароль">Показать</button>
+        </div>
         <small id="passwordHint">От 8 до 128 символов.</small>
       </div>
       <p class="form-error" id="registrationError" role="alert"></p>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" onclick="registrationDialog.close()">Отмена</button>
-        <button type="submit" class="btn btn-green">Создать аккаунт</button>
+        <button type="submit" class="btn btn-primary">Создать аккаунт</button>
       </div>
     </form>
   </dialog>

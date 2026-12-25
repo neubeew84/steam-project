@@ -5,13 +5,49 @@ let recommendedGames = [];
 let lastSearchItems = [];
 let selectedUserId = null;
 let activeGenre = "all";
+const tokenKey = "gamevault.accessToken";
+let signedInUser = null;
 
-const GENRE_STYLES = {
-  shooter: "linear-gradient(135deg, #451a1a 0%, #991b1b 55%, #0f172a 100%)",
-  rpg: "linear-gradient(135deg, #2e1065 0%, #6d28d9 55%, #0f172a 100%)",
-  strategy: "linear-gradient(135deg, #064e3b 0%, #059669 55%, #0f172a 100%)",
-  indie: "linear-gradient(135deg, #172554 0%, #2563eb 55%, #0f172a 100%)"
+let activeStatus = "all";
+let libraryGenre = "all";
+const librarySearch = document.getElementById("librarySearch");
+const librarySort = document.getElementById("librarySort");
+const libraryGrid = document.getElementById("libraryGamesGrid");
+const viewButtons = document.querySelectorAll(".view-switch button");
+const statuses = { playing: "Играю", backlog: "В планах", completed: "Пройдено", dropped: "Брошено" };
+const genres = { shooter: "Шутер", rpg: "RPG", strategy: "Стратегия", indie: "Инди" };
+const paths = {
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  list: "M3 5h2M9 5h12M3 12h2M9 12h12M3 19h2M9 19h12",
+  sort: "M4 6h15M4 12h10M4 18h5",
+  playing: "M6 4v16l14-8Z",
+  backlog: "M5 3h14v18l-7-5-7 5Z",
+  completed: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM8 12l3 3 5-6",
+  dropped: "M8 5v14M16 5v14",
+  star: "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2L5.8 21 7 14.2 2 9.3l6.9-1Z",
+  chevron: "M6 9l6 6 6-6",
+  library: "M4 4v16M9 4v16M14 5l4-1 3 15-4 1z",
+  compass: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM16.5 7.5l-3 6-6 3 3-6Z",
+  players: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M18 14a5 5 0 0 1 4 5v2",
+  refresh: "M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2M4 14a8 8 0 0 0 15 2",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
+  close: "M6 6l12 12M18 6 6 18",
+  trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
+  clock: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2",
+  add: "M5 12h14M12 5v14",
+  edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
+  arrow: "M4 12h16M13 5l7 7-7 7"
 };
+
+function icon(name) {
+  return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="${paths[name]}"/></svg>`;
+}
+
+document.querySelectorAll("[data-icon]").forEach(el => {
+  el.innerHTML = icon(el.dataset.icon);
+});
 
 function escapeHtml(str) {
   return String(str)
@@ -21,22 +57,10 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-function getCoverGradient(genre) {
-  return GENRE_STYLES[genre] || "linear-gradient(135deg, #1e293b 0%, #0f172a 100%)";
-}
-
-function getCoverBackground(game) {
-  if (game.cover_url) {
-    const safeUrl = encodeURI(game.cover_url).replace(/'/g, "%27");
-    return `url('${safeUrl}') center/cover no-repeat, ${getCoverGradient(game.genre)}`;
-  }
-  return getCoverGradient(game.genre);
-}
-
 function showToast(title, subtitle, isError = false) {
   const container = document.getElementById("toastContainer");
   const toast = document.createElement("div");
-  toast.className = `steam-toast ${isError ? "error" : ""}`;
+  toast.className = `toast ${isError ? "error" : ""}`;
   toast.innerHTML = `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(subtitle)}</span>`;
   container.appendChild(toast);
   setTimeout(() => toast.remove(), 3200);
@@ -60,10 +84,22 @@ function getUserLibraryItems(user) {
 }
 
 function switchTab(tab) {
-  document.getElementById("tab-library").classList.toggle("active", tab === "library");
-  document.getElementById("tab-store").classList.toggle("active", tab === "store");
-  document.getElementById("view-library").style.display = tab === "library" ? "flex" : "none";
-  document.getElementById("view-store").style.display = tab === "store" ? "flex" : "none";
+  for (const page of ["library", "store"]) {
+    const active = page === tab;
+    const button = document.getElementById("tab-" + page);
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+    document.getElementById("view-" + page).hidden = !active;
+  }
+  updateRecommendationVisibility();
+  window.scrollTo(0, 0);
+}
+
+function updateRecommendationVisibility() {
+  const inLibrary = !document.getElementById("view-library").hidden;
+  const hasGames = getUserLibraryItems(currentPlayer()).length > 0;
+  const unavailable = !recommendedGames.length && document.getElementById("apiDot").classList.contains("offline");
+  document.getElementById("rawgRecommendationsWrap").hidden = inLibrary && (hasGames || unavailable);
 }
 
 function goToRawgSearch() {
@@ -73,7 +109,7 @@ function goToRawgSearch() {
 
 function clearRawgResults() {
   lastSearchItems = [];
-  document.getElementById("rawgResultsWrap").style.display = "none";
+  document.getElementById("rawgResultsWrap").hidden = true;
   document.getElementById("rawgResultsList").innerHTML = "";
   document.getElementById("rawgSearchInput").value = "";
 }
@@ -82,6 +118,128 @@ const registrationDialog = document.getElementById("registrationDialog");
 const registrationForm = document.getElementById("registrationForm");
 const registrationError = document.getElementById("registrationError");
 const registerButton = registrationForm.querySelector("[type=submit]");
+const loginDialog = document.getElementById("loginDialog");
+const loginForm = document.getElementById("loginForm");
+const loginError = document.getElementById("loginError");
+const loginSubmit = loginForm.querySelector("[type=submit]");
+const sessionButton = document.getElementById("sessionButton");
+
+document.querySelectorAll(".password-toggle").forEach(button => {
+  const input = document.getElementById(button.getAttribute("aria-controls"));
+  function setVisible(visible) {
+    input.type = visible ? "text" : "password";
+    button.textContent = visible ? "Скрыть" : "Показать";
+    button.setAttribute("aria-label", visible ? "Скрыть пароль" : "Показать пароль");
+  }
+  button.addEventListener("click", () => setVisible(input.type === "password"));
+  input.form.addEventListener("reset", () => setVisible(false));
+});
+
+function openLogin(email = "") {
+  loginForm.elements.password.value = "";
+  loginForm.elements.email.value = email;
+  loginDialog.showModal();
+  (email ? loginForm.elements.password : loginForm.elements.email).focus();
+}
+
+function signOut() {
+  sessionStorage.removeItem(tokenKey);
+  signedInUser = null;
+  renderHeaderAccount();
+}
+
+sessionButton.addEventListener("click", () => {
+  if (signedInUser) {
+    signOut();
+    showToast("Вы вышли из аккаунта", "Сеанс в этой вкладке завершён.");
+  } else {
+    openLogin();
+  }
+});
+
+function fetchProfile(token) {
+  return fetch(`${API}/users/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+    signal: AbortSignal.timeout(20000)
+  });
+}
+
+async function restoreSession() {
+  const token = sessionStorage.getItem(tokenKey);
+  if (!token) return;
+  try {
+    const res = await fetchProfile(token);
+    if (res.status === 401 || res.status === 403) {
+      if (sessionStorage.getItem(tokenKey) === token) {
+        signOut();
+        showToast("Сеанс завершён", res.status === 403 ? "Аккаунт заблокирован." : "Войдите снова.", true);
+      }
+      return;
+    }
+    if (!res.ok) throw new Error();
+    const profile = await res.json();
+    if (sessionStorage.getItem(tokenKey) !== token) return;
+    if (!signedInUser) selectedUserId = profile.id;
+    signedInUser = profile;
+    renderAll();
+  } catch {
+    if (sessionStorage.getItem(tokenKey) === token) {
+      showToast("Не удалось проверить сеанс", "Попробуйте обновить данные.", true);
+    }
+  }
+}
+
+loginDialog.addEventListener("cancel", event => {
+  if (loginSubmit.disabled) event.preventDefault();
+});
+loginDialog.addEventListener("close", () => {
+  loginForm.reset();
+  loginError.textContent = "";
+});
+
+loginForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (loginSubmit.disabled) return;
+  const cancel = loginForm.querySelector(".modal-actions [type=button]");
+  loginSubmit.disabled = cancel.disabled = true;
+  loginSubmit.textContent = "Входим…";
+  loginError.textContent = "";
+  try {
+    const res = await fetch(`${API}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(loginForm))),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!res.ok) {
+      const messages = {
+        401: "Неверная почта или пароль.",
+        403: "Аккаунт заблокирован.",
+        422: "Проверьте почту и пароль."
+      };
+      loginError.textContent = messages[res.status] || "Не удалось войти. Попробуйте позже.";
+      return;
+    }
+    const { access_token: token } = await res.json();
+    const profileRes = await fetchProfile(token);
+    if (!profileRes.ok) {
+      loginError.textContent = profileRes.status === 403 ? "Аккаунт заблокирован." : "Не удалось подтвердить вход. Попробуйте снова.";
+      return;
+    }
+    const profile = await profileRes.json();
+    sessionStorage.setItem(tokenKey, token);
+    signedInUser = profile;
+    selectUser(profile.id);
+    loginDialog.close();
+    showToast("Вы вошли в аккаунт", profile.username);
+  } catch {
+    loginError.textContent = "Не удалось войти. Проверьте подключение и попробуйте снова.";
+  } finally {
+    loginSubmit.disabled = cancel.disabled = false;
+    loginSubmit.textContent = "Войти";
+  }
+});
 
 function openRegistration() {
   registrationDialog.showModal();
@@ -95,50 +253,72 @@ registrationDialog.addEventListener("close", () => {
   registrationError.textContent = "";
 });
 
+function currentPlayer() {
+  return users.find(user => user.id === selectedUserId);
+}
+
 function selectUser(id) {
   selectedUserId = id;
+  resetLibraryFilters();
+  document.getElementById("playersDialog").close();
   renderAll();
+  switchTab("library");
 }
 
-function setGenreFilter(genre, btn) {
-  activeGenre = genre;
-  document.querySelectorAll(".filter-chip").forEach(el => el.classList.remove("active"));
-  btn.classList.add("active");
-  renderStore();
+function openPlayers() {
+  document.getElementById("playerSearch").value = "";
+  renderPlayers();
+  document.getElementById("playersDialog").showModal();
+  document.getElementById("playerSearch").focus();
 }
 
-function syncAssignControls(fillValues = false) {
-  const gameId = Number(document.getElementById("assignGameSelect").value);
-  const btn = document.getElementById("assignSubmitBtn");
-  const title = document.getElementById("assignStripTitle");
-  const statusSel = document.getElementById("assignStatusSelect");
-  const hoursInp = document.getElementById("assignHoursInput");
-
-  const current = users.find(u => u.id === selectedUserId);
-  const existing = getUserLibraryItems(current).find(item => item.game.id === gameId);
-
-  if (existing && existing.id !== null && existing.id !== undefined) {
-    title.textContent = "Игра уже в библиотеке:";
-    btn.textContent = "Обновить параметры";
-    btn.className = "btn btn-blue";
-    if (fillValues) {
-      statusSel.value = existing.status || "backlog";
-      hoursInp.value = Number(existing.hours_played) || 0;
+function renderFilters(id, filters, selected, onSelect, mobileId, counts) {
+  const container = document.getElementById(id);
+  const mobile = mobileId && document.getElementById(mobileId);
+  if (mobile) {
+    mobile.replaceChildren();
+    mobile.onchange = () => onSelect(mobile.value);
+  }
+  container.replaceChildren();
+  for (const [value, label] of Object.entries({ all: "Все", ...filters })) {
+    const button = document.createElement("button");
+    if (mobile) {
+      const title = value === "all" ? (counts ? "Все игры" : "Все жанры") : label;
+      mobile.add(new Option(counts ? `${title} · ${counts[value] || 0}` : title, value, false, value === selected));
     }
-  } else {
-    title.textContent = "Выдать игру из каталога:";
-    btn.textContent = "+ В библиотеку";
-    btn.className = "btn btn-green";
-    if (fillValues) {
-      statusSel.value = "backlog";
-      hoursInp.value = 0;
+    if (counts) {
+      button.innerHTML = `${icon(value === "all" ? "library" : value)}
+        ${value === "all" ? "Все игры" : label}<span>${counts[value] || 0}</span>`;
+    } else {
+      button.textContent = label;
     }
+    button.setAttribute("aria-pressed", String(value === selected));
+    button.onclick = () => {
+      onSelect(value);
+      container.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    };
+    container.append(button);
   }
 }
 
+function resetLibraryFilters() {
+  activeStatus = "all";
+  libraryGenre = "all";
+  librarySearch.value = "";
+}
+
+librarySearch.addEventListener("input", renderCollection);
+librarySort.addEventListener("change", renderCollection);
+viewButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    libraryGrid.classList.toggle("list-view", button.dataset.icon === "list");
+    viewButtons.forEach(view => view.setAttribute("aria-pressed", String(view === button)));
+  });
+});
+
 async function loadAll() {
   const dot = document.getElementById("apiDot");
-  const statusText = document.getElementById("apiStatusText");
+  const refresh = document.getElementById("refreshGames");
   try {
     const [usersRes, gamesRes] = await Promise.all([
       fetch(`${API}/users`),
@@ -149,10 +329,11 @@ async function loadAll() {
     [users, games] = await Promise.all([usersRes.json(), gamesRes.json()]);
 
     dot.className = "dot online";
-    statusText.textContent = "Online";
+    refresh.title = "В сети · Обновить данные";
 
     if (users.length && !users.some(u => u.id === selectedUserId)) {
       selectedUserId = users[0].id;
+      resetLibraryFilters();
     } else if (!users.length) {
       selectedUserId = null;
     }
@@ -160,7 +341,7 @@ async function loadAll() {
     return true;
   } catch (err) {
     dot.className = "dot offline";
-    statusText.textContent = "Offline";
+    refresh.title = "Нет подключения · Попробовать снова";
     renderAll();
     return false;
   }
@@ -181,13 +362,14 @@ async function loadRecommendations(notify = false) {
     const res = await fetch(`${API}/rawg/recommendations`);
     if (!res.ok) throw new Error(`Статус ${res.status}`);
     recommendedGames = await res.json();
-    renderRecommendations();
+    renderRawgCards(recommendedGames, list);
+    updateRecommendationVisibility();
     if (notify) {
       showToast("Подборка обновлена", "Загружены популярные игры RAWG");
     }
   } catch (err) {
     if (list && !recommendedGames.length) {
-      list.innerHTML = `<div class="empty-state">Не удалось загрузить рекомендации RAWG. Проверьте RAWG_API_KEY или подключение к сети.</div>`;
+      list.innerHTML = `<div class="empty-state">Подборка временно недоступна. Попробуйте обновить её позже.</div>`;
     }
     if (notify) {
       showToast("Ошибка загрузки", err.message, true);
@@ -201,8 +383,9 @@ async function loadRecommendations(notify = false) {
 }
 
 function renderAll() {
+  updateRecommendationVisibility();
   renderHeaderAccount();
-  renderSidebar();
+  if (document.getElementById("playersDialog").open) renderPlayers();
   renderLibrary();
   renderStore();
   renderRecommendations();
@@ -212,304 +395,193 @@ function renderAll() {
 }
 
 function renderHeaderAccount() {
-  const select = document.getElementById("headerUserSelect");
-  const avatar = document.getElementById("topAvatar");
-
-  if (!users.length) {
-    select.innerHTML = `<option value="">Нет игроков</option>`;
-    avatar.textContent = "?";
-    return;
-  }
-
-  select.innerHTML = users
-    .map(u => `<option value="${u.id}" ${u.id === selectedUserId ? "selected" : ""}>${escapeHtml(u.username)}</option>`)
-    .join("");
-
-  const current = users.find(u => u.id === selectedUserId) || users[0];
-  avatar.textContent = current.username.slice(0, 2).toUpperCase();
+  document.getElementById("headerAccount").hidden = !signedInUser;
+  document.getElementById("signupButton").hidden = Boolean(signedInUser);
+  const name = document.getElementById("sessionUsername");
+  name.hidden = !signedInUser;
+  name.textContent = signedInUser?.username || "";
+  document.getElementById("topAvatar").textContent = name.textContent.slice(0, 2).toUpperCase();
+  sessionButton.textContent = signedInUser ? "Выйти" : "Войти";
 }
 
-function renderSidebar() {
-  const query = document.getElementById("sidebarSearch").value.toLowerCase().trim();
+function renderPlayers() {
+  const query = document.getElementById("playerSearch").value.toLowerCase().trim();
   document.getElementById("usersCount").textContent = users.length;
-
-  const filteredUsers = users.filter(u => {
-    const items = getUserLibraryItems(u);
-    const matchUser = u.username.toLowerCase().includes(query);
-    const matchGame = items.some(item => item.game.title.toLowerCase().includes(query));
-    return matchUser || matchGame;
-  });
-
   const tree = document.getElementById("playerTree");
-  if (!filteredUsers.length) {
-    tree.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:8px;">Ничего не найдено</div>`;
-    return;
-  }
+  tree.innerHTML = users.map(user => {
+    const items = getUserLibraryItems(user);
+    const matching = items.filter(item => item.game.title.toLowerCase().includes(query));
+    if (!user.username.toLowerCase().includes(query) && !matching.length) return "";
+    return `<div class="player-row">
+      <button class="player" aria-pressed="${user.id === selectedUserId}" onclick="selectUser(${user.id})">
+        <span class="avatar">${escapeHtml(user.username.slice(0, 2).toUpperCase())}</span>
+        <span>${escapeHtml(user.username)}
+          <small>${query && matching.length ? matching.map(item => escapeHtml(item.game.title)).join(", ") : "Игр в коллекции · " + items.length}</small>
+        </span>
+      </button>
+      <button class="icon-btn delete" aria-label="Удалить игрока ${escapeHtml(user.username)}" onclick="deleteUser(${user.id})">${icon("trash")}</button>
+    </div>`;
+  }).join("") || `<p class="empty-state">${query ? "Совпадений нет" : "Игроков пока нет"}</p>`;
+}
 
-  tree.innerHTML = filteredUsers.map(u => {
-    const items = getUserLibraryItems(u);
-    const isSelected = u.id === selectedUserId;
-    return `
-      <div>
-        <div class="player-row ${isSelected ? "selected" : ""}" onclick="selectUser(${u.id}); switchTab('library');">
-          <div class="player-row-left">
-            <span class="status-bar"></span>
-            <span>${escapeHtml(u.username)}</span>
-          </div>
-          <div class="player-row-right">
-            <span class="count-tag">${items.length}</span>
-            <button class="icon-del-btn" title="Удалить игрока" onclick="event.stopPropagation(); deleteUser(${u.id})">✕</button>
-          </div>
-        </div>
-        ${items.length ? `
-          <div class="player-subgames">
-            ${items.map(item => `
-              <div class="subgame-item">
-                <span>${escapeHtml(item.game.title)}</span>
-                ${item.hours_played ? `<small style="color:var(--deck-cyan);">${item.hours_played}ч</small>` : ""}
-              </div>
-            `).join("")}
-          </div>
-        ` : ""}
-      </div>
-    `;
-  }).join("");
+function cover(game) {
+  const genre = game.genre || game.genres?.map(g => g.toLowerCase()).find(g => Object.hasOwn(genres, g));
+  const genreNames = Object.keys(genres);
+  const fallback = genre || genreNames[game.rawg_id % genreNames.length];
+  return `<div class="cover-art" data-genre="${escapeHtml(fallback)}">${game.cover_url
+    ? `<img loading="lazy" src="${escapeHtml(game.cover_url)}" alt="" onerror="this.remove()">` : ""}
+  </div>`;
 }
 
 function renderLibrary() {
-  const profileBox = document.getElementById("profileContainer");
-  const grid = document.getElementById("libraryGamesGrid");
-  const gameSelect = document.getElementById("assignGameSelect");
-  const subtitle = document.getElementById("librarySubtitle");
-  const prevSelectedGame = gameSelect.value;
-
-  gameSelect.innerHTML = games.length
-    ? games.map(g => `<option value="${g.id}">${escapeHtml(g.title)} (${escapeHtml(g.genre)}, ${g.release_year})</option>`).join("")
-    : `<option value="">Каталог пуст — выберите игры в Магазине</option>`;
-
-  if (prevSelectedGame && games.some(g => String(g.id) === prevSelectedGame)) {
-    gameSelect.value = prevSelectedGame;
-  }
-  syncAssignControls(false);
-
-  const current = users.find(u => u.id === selectedUserId);
-  if (!current) {
-    profileBox.innerHTML = `
-      <div class="empty-state">
-        <h3 style="color:#fff; margin-bottom:8px;">Нет выбранного игрока</h3>
-        <p style="margin-bottom:14px;">Создайте первого игрока, чтобы открыть его библиотеку.</p>
-        <button class="btn btn-green" onclick="openRegistration()">Зарегистрироваться</button>
-      </div>
-    `;
-    grid.innerHTML = "";
-    subtitle.textContent = "";
-    return;
-  }
-
-  const items = getUserLibraryItems(current);
-  const totalHours = items.reduce((sum, item) => sum + (Number(item.hours_played) || 0), 0);
-  const ratedItems = items.filter(item => item.rating !== null && item.rating !== undefined);
-  const avgRating = ratedItems.length
-    ? (ratedItems.reduce((sum, item) => sum + Number(item.rating), 0) / ratedItems.length).toFixed(1)
-    : "—";
-
-  const topWithCover = [...items]
-    .sort((a, b) => (Number(b.hours_played) || 0) - (Number(a.hours_played) || 0))
-    .find(item => item.game && item.game.cover_url);
-  const heroBgStyle = topWithCover
-    ? `background-image: url('${encodeURI(topWithCover.game.cover_url).replace(/'/g, "%27")}');`
-    : "";
-
-  subtitle.textContent = `Аккаунт: ${current.username} • ID #${current.id}`;
-
-  profileBox.innerHTML = `
-    <div class="profile-banner">
-      ${heroBgStyle ? `<div class="hero-backdrop" style="${heroBgStyle}"></div>` : ""}
-      <div class="profile-info">
-        <div class="big-avatar">${escapeHtml(current.username.slice(0, 2).toUpperCase())}</div>
-        <div>
-          <div class="profile-name">${escapeHtml(current.username)}</div>
+  const profile = document.getElementById("profileContainer");
+  const player = currentPlayer();
+  const items = getUserLibraryItems(player);
+  const collection = document.getElementById("libraryCollection");
+  collection.hidden = !items.length;
+  if (!player) {
+    const offline = document.getElementById("apiDot").classList.contains("offline");
+    profile.innerHTML = `<div class="hero welcome">
+      <div class="hero-body">
+        <h1>Все твои игры<br>в одном месте</h1>
+        <p>Собирай коллекцию, ставь оценки и следи за временем в игре.</p>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="openRegistration()">Создать аккаунт ${icon("arrow")}</button>
+          <button class="btn btn-ghost" onclick="switchTab('store')">Открыть каталог</button>
         </div>
-      </div>
-      <div class="profile-right">
-        <div class="profile-stats">
-          <div class="stat-box">
-            <span>Игры</span>
-            <strong>${items.length}</strong>
-          </div>
-          <div class="stat-box">
-            <span>Часы</span>
-            <strong>${totalHours}</strong>
-          </div>
-          <div class="stat-box">
-            <span>Ср. оценка</span>
-            <strong style="color:var(--deck-gold);">${avgRating}</strong>
-          </div>
-          <div class="stat-box">
-            <span>Уровень</span>
-            <strong>${10 + items.length * 2 + Math.floor(totalHours / 10)}</strong>
-          </div>
-        </div>
-        <button class="btn btn-danger" onclick="deleteUser(${current.id})">Удалить</button>
       </div>
     </div>
-  `;
-
-  if (!items.length) {
-    grid.innerHTML = `
-      <div class="empty-state">
-        У игрока <strong>${escapeHtml(current.username)}</strong> пока нет игр. Выберите игру выше или откройте рекомендации в Магазине.
-      </div>
-    `;
+    ${offline ? `<div class="offline">Нет связи с сервером <button class="text-btn" onclick="document.getElementById('refreshGames').click()">Повторить</button></div>` : ""}`;
     return;
   }
+  const hours = items.reduce((sum, item) => sum + (Number(item.hours_played) || 0), 0);
+  const rated = items.filter(item => item.rating != null);
+  const average = rated.length
+    ? (rated.reduce((sum, item) => sum + item.rating, 0) / rated.length).toLocaleString("ru", { maximumFractionDigits: 1 })
+    : "—";
+  profile.innerHTML = `<div class="profile">
+    <button class="player-link" onclick="openPlayers()" title="Выбрать игрока">
+      <span class="avatar">${escapeHtml(player.username.slice(0, 2).toUpperCase())}</span>
+      ${escapeHtml(player.username)} ${icon("chevron")}
+    </button>
+    <h1>${signedInUser?.id === player.id ? "Моя библиотека" : "Библиотека игрока"}</h1>
+    <dl class="stats">
+      <div><dt>Игр</dt><dd>${items.length}</dd></div>
+      <div><dt>Часов</dt><dd>${hours.toLocaleString("ru")}</dd></div>
+      <div><dt>Ср. оценка</dt><dd>${average}</dd></div>
+      <div><dt>Уровень</dt><dd>${10 + items.length * 2 + Math.floor(hours / 10)}</dd></div>
+    </dl>
+    <div class="actions">
+      <button class="btn btn-primary" onclick="openGame()">${icon("add")} Добавить игру</button>
+      ${games.length ? `<button class="btn btn-ghost" onclick="goToRawgSearch()">${icon("search")} Найти в RAWG</button>` : ""}
+    </div>
+  </div>`;
+  if (!items.length) {
+    libraryGrid.replaceChildren();
+    return;
+  }
+  const counts = { all: items.length };
+  for (const item of items) {
+    counts[item.status] = (counts[item.status] || 0) + 1;
+  }
+  renderFilters("libraryFilters", statuses, activeStatus, value => {
+    activeStatus = value;
+    renderLibrary();
+  }, "mobileStatus", counts);
+  renderFilters("libraryGenres", genres, libraryGenre, value => {
+    libraryGenre = value;
+    renderLibrary();
+  }, "mobileGenre");
+  renderCollection();
+}
 
-  grid.innerHTML = items.map(item => {
-    const g = item.game;
-    const canEdit = item.id !== null && item.id !== undefined;
-    const ratingOptions = [`<option value="" ${item.rating == null ? "selected" : ""}>—</option>`]
-      .concat(Array.from({ length: 10 }, (_, i) => {
-        const val = i + 1;
-        return `<option value="${val}" ${Number(item.rating) === val ? "selected" : ""}>★ ${val}/10</option>`;
-      }))
-      .join("");
-
-    return `
-      <div class="game-cover-card">
-        <div class="cover-art">
-          <div class="cover-bg-layer" style="background: ${getCoverBackground(g)};"></div>
-          <div class="cover-top-bar">
-            <span class="cover-genre-pill">${escapeHtml(g.genre)}</span>
-            ${canEdit
-              ? `<button class="cover-delete-btn" title="Удалить из библиотеки" onclick="removeLibraryItem(${item.id})">✕</button>`
-              : ""
-            }
-          </div>
-          <div class="cover-bottom-info">
-            <div class="cover-title">${escapeHtml(g.title)}</div>
-            <div class="cover-year">Релиз: ${g.release_year}</div>
-          </div>
+function renderCollection() {
+  const query = librarySearch.value.trim().toLowerCase();
+  const filtered = getUserLibraryItems(currentPlayer()).filter(item =>
+    (activeStatus === "all" || item.status === activeStatus) &&
+    (libraryGenre === "all" || item.game.genre === libraryGenre) &&
+    item.game.title.toLowerCase().includes(query)
+  );
+  const order = {
+    title: (a, b) => a.game.title.localeCompare(b.game.title, "ru", { numeric: true }),
+    hours: (a, b) => b.hours_played - a.hours_played,
+    rating: (a, b) => (b.rating ?? -1) - (a.rating ?? -1),
+    year: (a, b) => b.game.release_year - a.game.release_year
+  };
+  filtered.sort(order[librarySort.value]);
+  libraryGrid.innerHTML = filtered.map(item => {
+    const game = item.game;
+    return `<article class="card">
+      ${cover(game)}
+      <div class="card-body">
+        <span class="status ${escapeHtml(item.status)}">${statuses[item.status]}</span>
+        <h3>${escapeHtml(game.title)}</h3>
+        <div class="meta">
+          <small>${genres[game.genre] || escapeHtml(game.genre)} · ${game.release_year || "—"}</small>
+          <span>${icon("clock")} ${item.hours_played || 0} ч</span>
+          ${item.rating != null ? `<span class="rating">${icon("star")} ${item.rating}</span>` : ""}
         </div>
-
-        <div class="tracker-panel">
-          <div class="field-stack">
-            <span class="tracker-label">Статус</span>
-            <select id="status-${item.id}" class="mini-select status-${escapeHtml(item.status)}" ${canEdit ? "" : "disabled"}>
-              <option value="backlog" ${item.status === "backlog" ? "selected" : ""}>Backlog</option>
-              <option value="playing" ${item.status === "playing" ? "selected" : ""}>Playing</option>
-              <option value="completed" ${item.status === "completed" ? "selected" : ""}>Completed</option>
-              <option value="dropped" ${item.status === "dropped" ? "selected" : ""}>Dropped</option>
-            </select>
-          </div>
-
-          <div class="tracker-grid-2">
-            <div class="field-stack">
-              <span class="tracker-label">Часы</span>
-              <input id="hours-${item.id}" class="mini-input" type="number" min="0" value="${Number(item.hours_played) || 0}"
-                ${canEdit ? `onkeydown="if(event.key==='Enter') saveCardItem(${item.id})"` : "disabled"} />
-            </div>
-
-            <div class="field-stack">
-              <span class="tracker-label">Оценка</span>
-              <select id="rating-${item.id}" class="mini-select rating-select" ${canEdit ? "" : "disabled"}>
-                ${ratingOptions}
-              </select>
-            </div>
-          </div>
-
-          ${canEdit
-            ? `<button class="btn btn-blue card-save-btn" onclick="saveCardItem(${item.id})">Сохранить</button>`
-            : ""
-          }
-        </div>
+        ${item.id != null ? `<button class="edit" aria-label="Изменить прогресс в ${escapeHtml(game.title)}" onclick="openGame(${game.id})">${icon("edit")}</button>` : ""}
       </div>
-    `;
-  }).join("");
+    </article>`;
+  }).join("") || `<div class="empty-state">Игр по этим параметрам нет.
+    <button class="text-btn" onclick="resetLibraryFilters(); renderLibrary()">Сбросить фильтры</button></div>`;
+}
+
+function storeCard(game, fromRawg) {
+  const inCatalog = fromRawg && games.find(g => g.rawg_id === game.rawg_id);
+  const gameId = fromRawg ? inCatalog?.id : game.id;
+  const owned = getUserLibraryItems(currentPlayer()).some(item => item.game.id === gameId);
+  const genre = fromRawg ? game.genres?.[0] : genres[game.genre];
+  const year = game.release_year || game.released?.slice(0, 4);
+  let action;
+  if (owned) {
+    action = '<span class="owned">В библиотеке</span>';
+  } else if (fromRawg && !inCatalog) {
+    action = `<button class="btn btn-ghost" onclick="importRawgGame(${game.rawg_id}, this)">+ В каталог</button>`;
+  } else if (!currentPlayer()) {
+    action = '<button class="btn btn-ghost" onclick="openRegistration()">Создать аккаунт</button>';
+  } else {
+    action = `<button class="btn btn-ghost" onclick="openGame(${gameId})">${icon("add")} В библиотеку</button>`;
+  }
+  return `<article class="card">
+    ${cover(game)}
+    <div class="card-body">
+      <h3>${escapeHtml(game.title)}</h3>
+      <div class="meta">
+        <small>${[genre, year].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+        ${game.rating ? `<span class="rating">★ ${escapeHtml(game.rating)}</span>` : ""}
+      </div>
+      <div class="card-actions">
+        ${action}
+        ${fromRawg ? "" : `<button class="icon-btn delete" aria-label="Удалить из каталога" onclick="deleteGame(${game.id})">${icon("trash")}</button>`}
+      </div>
+    </div>
+  </article>`;
 }
 
 function renderRawgCards(items, container) {
-  if (!container) return;
-  container.innerHTML = items.map(item => {
-    const inCatalog = games.some(g => g.rawg_id === item.rawg_id);
-    const year = item.released ? item.released.slice(0, 4) : "—";
-    const mainGenre = Array.isArray(item.genres) && item.genres.length ? item.genres[0] : "Indie";
-
-    return `
-      <div class="store-card rawg-highlight">
-        <div class="store-card-media">
-          <div class="cover-bg-layer" style="background: ${getCoverBackground(item)};"></div>
-          <div class="store-card-badges">
-            <span class="cover-genre-pill">${escapeHtml(mainGenre)}</span>
-            ${item.rating ? `<span class="rating-badge">★ ${item.rating}</span>` : ""}
-          </div>
-          ${item.cover_url ? "" : `<div class="store-card-fallback-title">${escapeHtml(item.title)}</div>`}
-        </div>
-        <div class="store-card-body">
-          <div>
-            <div class="store-card-title">${escapeHtml(item.title)}</div>
-            <div class="store-card-sub">Релиз: ${escapeHtml(year)}</div>
-          </div>
-          <div class="store-card-actions">
-            ${inCatalog
-              ? `<span class="owned-pill">✓ Уже в каталоге</span>`
-              : `<button class="btn btn-green btn-primary-full" onclick="importRawgGame(${item.rawg_id}, this)">+ В каталог</button>`
-            }
-          </div>
-        </div>
-      </div>
-    `;
-  }).join("");
+  container.innerHTML = items.map(game => storeCard(game, true)).join("") ||
+    '<div class="empty-state">Подборка пока пуста.</div>';
 }
 
 function renderRecommendations() {
-  const list = document.getElementById("rawgRecommendationsList");
-  if (!list || !recommendedGames.length) return;
-  renderRawgCards(recommendedGames, list);
+  if (recommendedGames.length) {
+    renderRawgCards(recommendedGames, document.getElementById("rawgRecommendationsList"));
+  }
 }
 
 function renderStore() {
   const list = document.getElementById("storeGamesList");
   document.getElementById("gamesCount").textContent = games.length;
-
-  const filtered = activeGenre === "all"
-    ? games
-    : games.filter(g => g.genre === activeGenre);
-
-  if (!filtered.length) {
-    list.innerHTML = `<div class="empty-state">В каталоге пока нет добавленных игр. Нажмите «+ В каталог» на любой карточке выше.</div>`;
-    return;
-  }
-
-  const current = users.find(u => u.id === selectedUserId);
-  const ownedIds = new Set(getUserLibraryItems(current).map(item => item.game.id));
-
-  list.innerHTML = filtered.map(g => {
-    const isOwned = ownedIds.has(g.id);
-    return `
-      <div class="store-card">
-        <div class="store-card-media">
-          <div class="cover-bg-layer" style="background: ${getCoverBackground(g)};"></div>
-          <div class="store-card-badges">
-            <span class="cover-genre-pill">${escapeHtml(g.genre)}</span>
-          </div>
-          ${g.cover_url ? "" : `<div class="store-card-fallback-title">${escapeHtml(g.title)}</div>`}
-        </div>
-        <div class="store-card-body">
-          <div>
-            <div class="store-card-title">${escapeHtml(g.title)}</div>
-            <div class="store-card-sub">Год выхода: ${g.release_year}</div>
-          </div>
-          <div class="store-card-actions">
-            ${isOwned
-              ? `<span class="owned-pill">✓ В библиотеке</span>`
-              : `<button class="btn btn-green btn-primary-full" onclick="assignGameDirect(${g.id})">+ В библиотеку</button>`
-            }
-            <button class="btn btn-danger btn-icon" title="Удалить игру из каталога" onclick="deleteGame(${g.id})">✕</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }).join("");
+  renderFilters("genreFilters", genres, activeGenre, value => {
+    activeGenre = value;
+    renderStore();
+  });
+  const filtered = games.filter(game => activeGenre === "all" || game.genre === activeGenre);
+  const emptyText = games.length ? "В этом жанре пока нет игр." : "Найди игру в RAWG или добавь её из подборки ниже.";
+  list.innerHTML = filtered.map(game => storeCard(game, false)).join("") ||
+    `<div class="empty-state">${emptyText}</div>`;
 }
 
 registrationForm.addEventListener("submit", async event => {
@@ -517,7 +589,7 @@ registrationForm.addEventListener("submit", async event => {
   if (registerButton.disabled) return;
 
   const payload = Object.fromEntries(new FormData(registrationForm));
-  const cancelButton = registrationForm.querySelector("[type=button]");
+  const cancelButton = registrationForm.querySelector(".modal-actions [type=button]");
   registerButton.disabled = cancelButton.disabled = true;
   registerButton.textContent = "Создаём аккаунт…";
   registrationError.textContent = "";
@@ -550,8 +622,10 @@ registrationForm.addEventListener("submit", async event => {
     }
     const { id, username } = await res.json();
     selectedUserId = id;
+    resetLibraryFilters();
     registrationDialog.close();
     showToast("Аккаунт создан", `Игрок ${username} зарегистрирован.`);
+    if (!signedInUser) openLogin(payload.email);
     loadAll();
   } catch {
     registrationError.textContent = "Не удалось получить ответ сервера. Проверьте подключение.";
@@ -563,12 +637,15 @@ registrationForm.addEventListener("submit", async event => {
 
 async function deleteUser(userId) {
   const target = users.find(u => u.id === userId);
+  if (!target || !confirm(`Удалить игрока ${target.username} и его библиотеку?`)) return;
+  document.getElementById("playersDialog").close();
   const res = await fetch(`${API}/users/${userId}`, {
     method: "DELETE"
   });
   if (res.ok) {
+    if (signedInUser?.id === userId) signOut();
     if (selectedUserId === userId) selectedUserId = null;
-    showToast("Игрок удалён", target ? target.username : `ID #${userId}`);
+    showToast("Игрок удалён", target.username);
     loadAll();
   } else {
     showToast("Ошибка удаления игрока", `Сервер вернул статус ${res.status}`, true);
@@ -577,102 +654,127 @@ async function deleteUser(userId) {
 
 async function deleteGame(gameId) {
   const target = games.find(g => g.id === gameId);
+  if (!target || !confirm(`Удалить «${target.title}» из каталога?`)) return;
   const res = await fetch(`${API}/games/${gameId}`, {
     method: "DELETE"
   });
   if (res.ok) {
-    showToast("Игра удалена", target ? target.title : `ID #${gameId}`);
+    showToast("Игра удалена", target.title);
     loadAll();
   } else {
     showToast("Ошибка удаления игры", `Сервер вернул статус ${res.status}`, true);
   }
 }
 
-async function assignSelectedGame() {
-  const gameId = Number(document.getElementById("assignGameSelect").value);
-  const status = document.getElementById("assignStatusSelect").value;
-  const hours_played = Number(document.getElementById("assignHoursInput").value) || 0;
-  if (!gameId) return;
+const gameDialog = document.getElementById("gameDialog");
+const gameForm = document.getElementById("gameForm");
+const picker = document.getElementById("assignGameSelect");
+const statusInput = document.getElementById("assignStatusSelect");
+const hoursInput = document.getElementById("assignHoursInput");
+const ratingInput = document.getElementById("gameRating");
+const gameError = document.getElementById("gameError");
+const removeButton = document.getElementById("removeGame");
+const gameSubmit = document.getElementById("assignSubmitBtn");
 
-  const current = users.find(u => u.id === selectedUserId);
-  const existing = getUserLibraryItems(current).find(item => item.game.id === gameId);
-
-  if (existing && existing.id !== null && existing.id !== undefined) {
-    await updateLibraryItem(existing.id, { status, hours_played });
-    return;
-  }
-  await assignGameDirect(gameId, status, hours_played);
+for (const [value, label] of Object.entries(statuses)) {
+  statusInput.add(new Option(label, value));
+}
+ratingInput.add(new Option("Без оценки", ""));
+for (let rating = 0; rating <= 10; rating++) {
+  ratingInput.add(new Option(rating + " / 10", rating));
 }
 
-async function assignGameDirect(gameId, status = "backlog", hours_played = 0) {
-  if (!selectedUserId) {
-    showToast("Выберите игрока", "Сначала создайте или выберите аккаунт", true);
-    return;
-  }
-  const res = await fetch(`${API}/user-games`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      user_id: selectedUserId,
-      game_id: gameId,
-      status,
-      hours_played
-    })
-  });
-  if (res.ok) {
-    const game = games.find(g => g.id === gameId);
-    showToast("Добавлено в библиотеку", game ? game.title : "Игра выдана игроку");
-    loadAll();
-  } else {
-    const errData = await res.json().catch(() => ({}));
-    showToast("Не удалось добавить", errData.detail || `Ошибка ${res.status}`, true);
-  }
+function selectedEntry() {
+  return getUserLibraryItems(currentPlayer()).find(item => item.game.id === Number(picker.value));
 }
 
-async function saveCardItem(userGameId) {
-  const statusEl = document.getElementById(`status-${userGameId}`);
-  const hoursEl = document.getElementById(`hours-${userGameId}`);
-  const ratingEl = document.getElementById(`rating-${userGameId}`);
-  if (!statusEl || !hoursEl || !ratingEl) return;
+function syncGameForm() {
+  const item = selectedEntry();
+  gameError.textContent = "";
+  statusInput.value = item?.status || "backlog";
+  hoursInput.value = item?.hours_played || 0;
+  ratingInput.value = item?.rating ?? "";
+  ratingInput.options[0].disabled = item?.rating != null;
+  removeButton.hidden = item?.id == null;
+  gameSubmit.textContent = item ? "Сохранить" : "Добавить";
+  gameSubmit.disabled = Boolean(item && item.id == null);
+}
 
-  const patchData = {
-    status: statusEl.value,
-    hours_played: Number(hoursEl.value) || 0,
-    rating: ratingEl.value ? Number(ratingEl.value) : null
+function openGame(gameId) {
+  if (!currentPlayer()) {
+    openRegistration();
+    return;
+  }
+  if (!games.length) {
+    goToRawgSearch();
+    return;
+  }
+  picker.replaceChildren(...games.map(game => new Option(game.title, game.id)));
+  if (gameId) picker.value = gameId;
+  else {
+    const owned = getUserLibraryItems(currentPlayer());
+    const firstNew = games.find(game => !owned.some(item => item.game.id === game.id));
+    if (firstNew) picker.value = firstNew.id;
+  }
+  document.getElementById("gamePicker").hidden = Boolean(gameId);
+  document.getElementById("gameTitle").textContent = gameId ? picker.selectedOptions[0].text : "Игра из каталога";
+  syncGameForm();
+  gameDialog.showModal();
+}
+
+async function changeEntry(remove) {
+  const entry = selectedEntry();
+  if (remove && (!entry || !confirm("Убрать игру из библиотеки?"))) return;
+  const method = remove ? "DELETE" : entry ? "PATCH" : "POST";
+  const url = entry ? `${API}/user-games/${entry.id}` : `${API}/user-games`;
+  const data = {
+    status: statusInput.value,
+    hours_played: Number(hoursInput.value),
+    rating: ratingInput.value === "" ? null : Number(ratingInput.value)
   };
-  await updateLibraryItem(userGameId, patchData);
-}
-
-async function updateLibraryItem(userGameId, patchData) {
+  if (!entry) {
+    data.user_id = selectedUserId;
+    data.game_id = Number(picker.value);
+  }
+  gameError.textContent = "";
+  const controls = Array.from(gameForm.elements).filter(el => !el.disabled);
+  controls.forEach(el => el.disabled = true);
   try {
-    const res = await fetch(`${API}/user-games/${userGameId}`, {
-      method: "PATCH",
+    const response = await fetch(url, {
+      method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patchData)
+      body: remove ? undefined : JSON.stringify(data),
+      signal: AbortSignal.timeout(20000)
     });
-    if (res.ok) {
-      showToast("Прогресс сохранён", "Карточка игры обновлена");
-      loadAll();
-    } else {
-      const errData = await res.json().catch(() => ({}));
-      showToast("Ошибка сохранения", errData.detail || `Сервер вернул статус ${res.status}`, true);
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      gameError.textContent = typeof error.detail === "string" ? error.detail : "Не удалось обновить библиотеку.";
+      return;
     }
-  } catch (err) {
-    showToast("Ошибка сети / CORS", err.message, true);
+    const title = picker.selectedOptions[0].text;
+    if (!entry) resetLibraryFilters();
+    const loaded = await loadAll();
+    gameDialog.close();
+    if (loaded) {
+      showToast(remove ? "Игра удалена из библиотеки" : "Библиотека обновлена", title);
+    } else {
+      showToast("Изменения сохранены", "Обнови страницу для загрузки библиотеки.", true);
+    }
+  } catch {
+    gameError.textContent = "Проверьте подключение и попробуйте снова.";
+  } finally {
+    controls.forEach(el => el.disabled = false);
   }
 }
 
-async function removeLibraryItem(userGameId) {
-  const res = await fetch(`${API}/user-games/${userGameId}`, {
-    method: "DELETE"
-  });
-  if (res.ok) {
-    showToast("Удалено из библиотеки", `Запись #${userGameId}`);
-    loadAll();
-  } else {
-    showToast("Ошибка удаления", `Сервер вернул статус ${res.status}`, true);
-  }
-}
+gameDialog.addEventListener("cancel", event => {
+  if (picker.disabled) event.preventDefault();
+});
+gameForm.addEventListener("submit", event => {
+  event.preventDefault();
+  changeEntry(false);
+});
+removeButton.onclick = () => changeEntry(true);
 
 async function searchRawg() {
   const input = document.getElementById("rawgSearchInput");
@@ -697,7 +799,7 @@ async function searchRawg() {
     }
 
     lastSearchItems = await res.json();
-    wrap.style.display = "flex";
+    wrap.hidden = false;
 
     if (!lastSearchItems.length) {
       resultsBox.innerHTML = `<div class="empty-state">По запросу «${escapeHtml(q)}» в RAWG ничего не найдено.</div>`;
@@ -709,7 +811,7 @@ async function searchRawg() {
     showToast("Ошибка сети", "Не удалось связаться с сервером", true);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Найти в RAWG";
+    btn.textContent = "Найти";
   }
 }
 
@@ -745,18 +847,24 @@ async function importRawgGame(rawgId, btn) {
 const refreshButton = document.getElementById("refreshGames");
 refreshButton.addEventListener("click", async () => {
   refreshButton.disabled = true;
-  refreshButton.textContent = "Обновление…";
+  refreshButton.classList.add("loading");
   try {
-    if (await loadAll()) {
+    const [loaded] = await Promise.all([loadAll(), restoreSession()]);
+    if (loaded) {
       showToast("Данные обновлены", "Каталог и библиотека синхронизированы.");
     } else {
       showToast("Ошибка обновления", "Проверьте подключение к серверу.", true);
     }
   } finally {
-    refreshButton.textContent = "Обновить";
+    refreshButton.classList.remove("loading");
     refreshButton.disabled = false;
   }
 });
 
+renderLibrary();
 loadAll();
 loadRecommendations();
+restoreSession();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") restoreSession();
+});

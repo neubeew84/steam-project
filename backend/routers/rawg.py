@@ -39,13 +39,13 @@ async def import_rawg_game(rawg_id: int, session: Session = Depends(get_db)):
     release_year, genre = extract_game_field(rawg_data)
 
     return crud.create_game(
-    session=session,
-    title=rawg_data["title"],
-    genre=genre,
-    release_year=release_year,
-    rawg_id=rawg_data["rawg_id"],
-    cover_url=rawg_data.get("cover_url"),
-)
+        session=session,
+        title=rawg_data["title"],
+        genre=genre,
+        release_year=release_year,
+        rawg_id=rawg_data["rawg_id"],
+        cover_url=rawg_data.get("cover_url"),
+    )
 
 @router.get("/recommendations")
 async def get_rawg_recommendations():

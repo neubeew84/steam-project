@@ -20,10 +20,10 @@ def add_user_game(payload: UserGameCreate, session: Session = Depends(get_db)):
 @router.patch("/{user_game_id}", response_model= UserGameRead)
 def user_game_update(user_game_id: int, payload: UserGameUpdate, session: Session = Depends(get_db)):
     return crud.update_user_game(
-        session, user_game_id, 
-        status=payload.status, 
-        rating=payload.rating, 
-        hours_played=payload.hours_played
+            session, user_game_id, 
+            status=payload.status, 
+            rating=payload.rating, 
+            hours_played=payload.hours_played
         )
 
 @router.delete("/{user_game_id}", status_code=status.HTTP_204_NO_CONTENT)

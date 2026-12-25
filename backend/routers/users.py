@@ -1,10 +1,15 @@
 from fastapi import APIRouter, Depends, status
-from schemas import UserRead, UserCreate
+from schemas import UserRead, UserCreate, UserProfile
 from sqlalchemy.orm import Session
 from database import get_db
 import crud
+from dependencies import CurrentUser
 
 router = APIRouter(prefix="/users", tags=["Users"])
+
+@router.get("/me", response_model=UserProfile, status_code=status.HTTP_200_OK)
+def user_profile(user: CurrentUser):
+    return user
 
 @router.get("", response_model=list[UserRead])
 def read_users(session: Session = Depends(get_db)):
