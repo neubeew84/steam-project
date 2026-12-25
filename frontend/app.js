@@ -2,6 +2,7 @@ const API = "http://localhost:8000";
 let users = [];
 let games = [];
 let recommendedGames = [];
+let recommendationsLoading = true;
 let lastSearchItems = [];
 let selectedUserId = null;
 let activeGenre = "all";
@@ -9,6 +10,7 @@ const tokenKey = "gamevault.accessToken";
 let signedInUser = null;
 
 let activeStatus = "all";
+let initialGameStatus = "backlog";
 let libraryGenre = "all";
 const librarySearch = document.getElementById("librarySearch");
 const librarySort = document.getElementById("librarySort");
@@ -97,9 +99,8 @@ function switchTab(tab) {
 
 function updateRecommendationVisibility() {
   const inLibrary = !document.getElementById("view-library").hidden;
-  const hasGames = getUserLibraryItems(currentPlayer()).length > 0;
   const unavailable = !recommendedGames.length && document.getElementById("apiDot").classList.contains("offline");
-  document.getElementById("rawgRecommendationsWrap").hidden = inLibrary && (hasGames || unavailable);
+  document.getElementById("rawgRecommendationsWrap").hidden = inLibrary && (Boolean(currentPlayer()) || unavailable);
 }
 
 function goToRawgSearch() {
@@ -280,7 +281,9 @@ function renderFilters(id, filters, selected, onSelect, mobileId, counts) {
     mobile.onchange = () => onSelect(mobile.value);
   }
   container.replaceChildren();
-  for (const [value, label] of Object.entries({ all: "Все", ...filters })) {
+  const choosingStatus = id === "libraryFilters" && !counts;
+  const options = choosingStatus ? filters : { all: "Все", ...filters };
+  for (const [value, label] of Object.entries(options)) {
     const button = document.createElement("button");
     if (mobile) {
       const title = value === "all" ? (counts ? "Все игры" : "Все жанры") : label;
@@ -289,6 +292,8 @@ function renderFilters(id, filters, selected, onSelect, mobileId, counts) {
     if (counts) {
       button.innerHTML = `${icon(value === "all" ? "library" : value)}
         ${value === "all" ? "Все игры" : label}<span>${counts[value] || 0}</span>`;
+    } else if (choosingStatus) {
+      button.innerHTML = icon(value) + label;
     } else {
       button.textContent = label;
     }
@@ -303,6 +308,7 @@ function renderFilters(id, filters, selected, onSelect, mobileId, counts) {
 
 function resetLibraryFilters() {
   activeStatus = "all";
+  initialGameStatus = "backlog";
   libraryGenre = "all";
   librarySearch.value = "";
 }
@@ -348,6 +354,8 @@ async function loadAll() {
 }
 
 async function loadRecommendations(notify = false) {
+  recommendationsLoading = true;
+  document.getElementById("reloadSuggestions").disabled = true;
   const btn = document.getElementById("refreshRecsBtn");
   const list = document.getElementById("rawgRecommendationsList");
   if (btn) {
@@ -375,6 +383,9 @@ async function loadRecommendations(notify = false) {
       showToast("Ошибка загрузки", err.message, true);
     }
   } finally {
+    recommendationsLoading = false;
+    document.getElementById("reloadSuggestions").disabled = false;
+    if (currentPlayer() && !getUserLibraryItems(currentPlayer()).length) renderLibrary();
     if (btn) {
       btn.disabled = false;
       btn.textContent = "Обновить подборку";
@@ -438,7 +449,10 @@ function renderLibrary() {
   const player = currentPlayer();
   const items = getUserLibraryItems(player);
   const collection = document.getElementById("libraryCollection");
-  collection.hidden = !items.length;
+  collection.hidden = !player;
+  const starting = !items.length;
+  collection.classList.toggle("starting", starting);
+  document.getElementById("starterHeading").hidden = !starting;
   if (!player) {
     const offline = document.getElementById("apiDot").classList.contains("offline");
     profile.innerHTML = `<div class="hero welcome">
@@ -465,39 +479,78 @@ function renderLibrary() {
       ${escapeHtml(player.username)} ${icon("chevron")}
     </button>
     <h1>${signedInUser?.id === player.id ? "Моя библиотека" : "Библиотека игрока"}</h1>
-    <dl class="stats">
+    ${starting ? `<p class="first-game">Выбери первую игру из подборки или найди её в каталоге.</p>` : `<dl class="stats">
       <div><dt>Игр</dt><dd>${items.length}</dd></div>
       <div><dt>Часов</dt><dd>${hours.toLocaleString("ru")}</dd></div>
       <div><dt>Ср. оценка</dt><dd>${average}</dd></div>
       <div><dt>Уровень</dt><dd>${10 + items.length * 2 + Math.floor(hours / 10)}</dd></div>
-    </dl>
+    </dl>`}
     <div class="actions">
       <button class="btn btn-primary" onclick="openGame()">${icon("add")} Добавить игру</button>
       ${games.length ? `<button class="btn btn-ghost" onclick="goToRawgSearch()">${icon("search")} Найти в RAWG</button>` : ""}
     </div>
   </div>`;
-  if (!items.length) {
-    libraryGrid.replaceChildren();
-    return;
+  document.getElementById("collectionTitle").textContent = starting ? "Статус при добавлении" : "Коллекция";
+  document.getElementById("mobileStatus").setAttribute("aria-label", starting ? "Статус при добавлении" : "Статус прохождения");
+  librarySearch.placeholder = starting ? "Поиск в подборке" : "Поиск по библиотеке";
+  librarySearch.setAttribute("aria-label", librarySearch.placeholder);
+  librarySort.querySelector('[value="hours"]').hidden = starting;
+  librarySort.querySelector('[value="popular"]').hidden = !starting || !recommendedGames.length;
+  const sortMode = starting && recommendedGames.length ? "suggestions" : "library";
+  if (librarySort.dataset.mode !== sortMode || librarySort.selectedOptions[0].hidden) {
+    librarySort.value = sortMode === "suggestions" ? "popular" : "title";
+    librarySort.dataset.mode = sortMode;
   }
   const counts = { all: items.length };
   for (const item of items) {
     counts[item.status] = (counts[item.status] || 0) + 1;
   }
-  renderFilters("libraryFilters", statuses, activeStatus, value => {
-    activeStatus = value;
+  renderFilters("libraryFilters", statuses, starting ? initialGameStatus : activeStatus, value => {
+    if (starting) initialGameStatus = value;
+    else activeStatus = value;
     renderLibrary();
-  }, "mobileStatus", counts);
-  renderFilters("libraryGenres", genres, libraryGenre, value => {
+  }, "mobileStatus", starting ? null : counts);
+  const availableGenres = starting && recommendedGames.length
+    ? Object.fromEntries(recommendedGames.flatMap(game => game.genres || []).map(name => [name, genreLabel(name)]))
+    : genres;
+  if (!Object.hasOwn(availableGenres, libraryGenre)) libraryGenre = "all";
+  renderFilters("libraryGenres", availableGenres, libraryGenre, value => {
     libraryGenre = value;
     renderLibrary();
   }, "mobileGenre");
   renderCollection();
 }
 
+function genreLabel(name) {
+  const labels = { Action: "Экшен", Adventure: "Приключения", Puzzle: "Головоломки", Casual: "Казуальные", Racing: "Гонки", Simulation: "Симуляторы", Sports: "Спорт", Platformer: "Платформеры" };
+  return genres[name.toLowerCase()] || labels[name] || name;
+}
+
+function renderSuggestions(query) {
+  const rawg = recommendedGames.length > 0;
+  const source = rawg ? recommendedGames : games;
+  document.getElementById("starterTitle").textContent = rawg ? "Популярное в RAWG" : "Игры из каталога";
+  const matches = source.filter(game =>
+    game.title.toLowerCase().includes(query) &&
+    (libraryGenre === "all" || (rawg ? game.genres?.includes(libraryGenre) : game.genre === libraryGenre))
+  );
+  const year = game => game.release_year || Number(game.released?.slice(0, 4)) || 0;
+  if (librarySort.value === "title") matches.sort((a, b) => a.title.localeCompare(b.title, "ru", { numeric: true }));
+  if (librarySort.value === "year") matches.sort((a, b) => year(b) - year(a));
+  if (librarySort.value === "rating") matches.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  if (!source.length) {
+    libraryGrid.innerHTML = `<div class="empty-state">${recommendationsLoading ? "Загружаем игры…" : "Подборка недоступна. Попробуй обновить её или найти игру в RAWG."}</div>`;
+    return;
+  }
+  libraryGrid.innerHTML = matches.map(game => storeCard(game, rawg, true)).join("") ||
+    `<div class="empty-state">В подборке совпадений нет. <button class="text-btn" onclick="goToRawgSearch(); document.getElementById('rawgSearchInput').value = librarySearch.value">Искать в RAWG</button></div>`;
+}
+
 function renderCollection() {
   const query = librarySearch.value.trim().toLowerCase();
-  const filtered = getUserLibraryItems(currentPlayer()).filter(item =>
+  const items = getUserLibraryItems(currentPlayer());
+  if (!items.length) return renderSuggestions(query);
+  const filtered = items.filter(item =>
     (activeStatus === "all" || item.status === activeStatus) &&
     (libraryGenre === "all" || item.game.genre === libraryGenre) &&
     item.game.title.toLowerCase().includes(query)
@@ -528,14 +581,17 @@ function renderCollection() {
     <button class="text-btn" onclick="resetLibraryFilters(); renderLibrary()">Сбросить фильтры</button></div>`;
 }
 
-function storeCard(game, fromRawg) {
+function storeCard(game, fromRawg, starter = false) {
   const inCatalog = fromRawg && games.find(g => g.rawg_id === game.rawg_id);
   const gameId = fromRawg ? inCatalog?.id : game.id;
   const owned = getUserLibraryItems(currentPlayer()).some(item => item.game.id === gameId);
-  const genre = fromRawg ? game.genres?.[0] : genres[game.genre];
+  const genre = fromRawg ? genreLabel(game.genres?.[0] || "") : genres[game.genre];
   const year = game.release_year || game.released?.slice(0, 4);
   let action;
-  if (owned) {
+  if (starter) {
+    const click = gameId ? `openGame(${gameId})` : `openSuggestion(${game.rawg_id})`;
+    action = `<button class="quick-add" onclick="${click}" title="Добавить в библиотеку" aria-label="Добавить ${escapeHtml(game.title)} в библиотеку">${icon("add")}</button>`;
+  } else if (owned) {
     action = '<span class="owned">В библиотеке</span>';
   } else if (fromRawg && !inCatalog) {
     action = `<button class="btn btn-ghost" onclick="importRawgGame(${game.rawg_id}, this)">+ В каталог</button>`;
@@ -554,7 +610,7 @@ function storeCard(game, fromRawg) {
       </div>
       <div class="card-actions">
         ${action}
-        ${fromRawg ? "" : `<button class="icon-btn delete" aria-label="Удалить из каталога" onclick="deleteGame(${game.id})">${icon("trash")}</button>`}
+        ${fromRawg || starter ? "" : `<button class="icon-btn delete" aria-label="Удалить из каталога" onclick="deleteGame(${game.id})">${icon("trash")}</button>`}
       </div>
     </div>
   </article>`;
@@ -675,6 +731,7 @@ const ratingInput = document.getElementById("gameRating");
 const gameError = document.getElementById("gameError");
 const removeButton = document.getElementById("removeGame");
 const gameSubmit = document.getElementById("assignSubmitBtn");
+let pendingRawgId = null;
 
 for (const [value, label] of Object.entries(statuses)) {
   statusInput.add(new Option(label, value));
@@ -691,7 +748,7 @@ function selectedEntry() {
 function syncGameForm() {
   const item = selectedEntry();
   gameError.textContent = "";
-  statusInput.value = item?.status || "backlog";
+  statusInput.value = item?.status || initialGameStatus;
   hoursInput.value = item?.hours_played || 0;
   ratingInput.value = item?.rating ?? "";
   ratingInput.options[0].disabled = item?.rating != null;
@@ -700,7 +757,19 @@ function syncGameForm() {
   gameSubmit.disabled = Boolean(item && item.id == null);
 }
 
+function openSuggestion(rawgId) {
+  const game = recommendedGames.find(item => item.rawg_id === rawgId);
+  if (!game) return;
+  pendingRawgId = rawgId;
+  picker.replaceChildren(new Option(game.title, ""));
+  document.getElementById("gamePicker").hidden = true;
+  document.getElementById("gameTitle").textContent = game.title;
+  syncGameForm();
+  gameDialog.showModal();
+}
+
 function openGame(gameId) {
+  pendingRawgId = null;
   if (!currentPlayer()) {
     openRegistration();
     return;
@@ -740,6 +809,23 @@ async function changeEntry(remove) {
   const controls = Array.from(gameForm.elements).filter(el => !el.disabled);
   controls.forEach(el => el.disabled = true);
   try {
+    if (pendingRawgId !== null) {
+      const imported = await fetch(`${API}/rawg/import/${pendingRawgId}`, {
+        method: "POST",
+        signal: AbortSignal.timeout(20000)
+      });
+      if (!imported.ok) {
+        gameError.textContent = "Не удалось загрузить игру из RAWG. Попробуй снова.";
+        return;
+      }
+      const game = await imported.json();
+      if (!games.some(item => item.id === game.id)) games.push(game);
+      picker.replaceChildren(new Option(game.title, game.id));
+      data.game_id = game.id;
+      pendingRawgId = null;
+      renderStore();
+      renderRecommendations();
+    }
     const response = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },

@@ -179,6 +179,8 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
               url("valley.png") right 48% / 85% auto no-repeat;
 }
 .profile h1 { grid-column: 1/-1; font-size: clamp(32px, 3vw, 44px); margin: 11px 0 22px; }
+.profile:has(.first-game) h1 { margin-bottom: 10px; }
+.first-game { color: #d2dbdd; align-self: center; max-width: 420px; }
 .player-link {
   justify-self: start;
   color: #e1e8e8;
@@ -201,6 +203,42 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
 }
 .shelf-filters { border-right: 1px solid #282d30; padding-right: 20px; }
 .shelf-filters select { display: none; }
+#starterHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+#starterHeading h2 { font-size: 21px; }
+#starterHeading svg { width: 16px; height: 16px; }
+.starting .shelf-filters h2 { letter-spacing: .055em; font-size: 11px; }
+.starting .card-actions { margin: 0; padding: 0; }
+.starting .card-body { gap: 0; }
+.starting .meta { margin-top: 7px; }
+.quick-add {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.quick-add:focus-visible { outline-offset: -3px; }
+.quick-add svg {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  color: white;
+  border-radius: 50%;
+  background: #0a0c10bd;
+  border: 1px solid #ffffff40;
+  backdrop-filter: blur(6px);
+}
+.quick-add:hover svg, .quick-add:focus-visible svg { background: var(--accent); color: var(--base); }
+.starting .list-view .quick-add svg { top: 50%; transform: translateY(-50%); }
+.starting .list-view .card-body { padding-right: 48px; gap: 8px; }
+.starting .list-view .meta { margin-top: 0; }
 .shelf-filters h2 {
   font-size: 12px;
   font-weight: 650;
@@ -499,6 +537,7 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
   .profile { padding: 22px; }
   .profile::before { background-size: auto, auto, cover; background-position: center, center, 72% center; }
   .profile .actions { grid-column: 1/-1; margin-top: 18px; }
+  .first-game { grid-column: 1/-1; }
   #libraryCollection { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 18px; }
   .shelf-filters { border: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .shelf-filters h2, .shelf-filters > div { display: none; }
@@ -537,6 +576,14 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
   .stats div + div { padding-left: 13px; }
   .stats dt { font-size: 12px; }
   #libraryCollection { gap: 10px; }
+  #starterHeading { margin: 6px 0 12px; }
+  #starterHeading h2 { font-size: 17px; }
+  #starterHeading .text-btn { gap: 4px; font-size: 12px; }
+  .starting .quick-add svg { width: 28px; height: 28px; top: 7px; right: 7px; padding: 4px; }
+  .starting .list-view .card-body { display: flex; flex-direction: column; align-items: start; padding-right: 32px; }
+  .starting .list-view .meta { width: 100%; }
+  .starting .shelf .meta small { display: block; font-size: 11px; }
+  .first-game { font-size: 14px; }
   .shelf-tools { gap: 8px; margin-bottom: 14px; }
   .shelf-tools .search { flex: 1; min-width: 0; padding-left: 9px; gap: 6px; }
   .shelf-tools .search input { text-overflow: ellipsis; }
