@@ -14,10 +14,6 @@ def read_users(session: Session = Depends(get_db)):
 def read_user(user_id: int, session: Session = Depends(get_db)):
     return crud.get_user(session, user_id)
 
-@router.post("", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def create_user(payload: UserCreate, session: Session = Depends(get_db)):
-    return crud.create_user(session, payload.username)
-
 @router.patch("/{user_id}", response_model=UserRead)
 def update_user(user_id: int, payload: UserCreate, session: Session = Depends(get_db)):
     return crud.update_user(session, user_id, payload.username)

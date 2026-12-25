@@ -11,13 +11,6 @@ def get_all_users(session: Session) -> list[UserORM]:
     query = select(UserORM).options(selectinload(UserORM.games))
     return session.execute(query).scalars().all()
 
-def get_user(session: Session, user_id: int) -> UserORM:
-    user = session.get(UserORM, user_id, options=[selectinload(UserORM.games)])
-
-    if user is None:
-        raise HTTPException(status_code=404, detail="Игрок не найден")
-    return user
-
 def create_user(session: Session, username: str) -> UserORM:
     new_user = UserORM(username=username)
 
@@ -167,10 +160,10 @@ def authenticate_user(session: Session, payload: UserLogin) -> UserORM:
     query = select(UserORM).where(UserORM.email == payload.email)
     user = session.execute(query).scalar_one_or_none()
     if user is None:
-            raise HTTPException(
-                status_code=401,
-                detail="Неверный email или пароль"
-            ) 
+        raise HTTPException(
+            status_code=401,
+            detail="Неверный email или пароль"
+        ) 
     check_password = verify_password(payload.password.get_secret_value(), user.hashed_password)
     if not check_password:
         raise HTTPException(
