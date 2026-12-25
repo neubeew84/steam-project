@@ -1,7 +1,11 @@
 from fastapi import HTTPException
+from psycopg.errors import UniqueViolation
 from models import UserGameORM, GameORM, UserORM, GenreEnum, PlayStatusEnum
 from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload, Session
+from sqlalchemy.exc import IntegrityError
+from schemas import UserRegister, UserLogin
+from security import hash_password, verify_password
 
 def get_all_users(session: Session) -> list[UserORM]:
     query = select(UserORM).options(selectinload(UserORM.games))
@@ -137,3 +141,45 @@ def get_game_by_rawg_id(session: Session, rawg_id: int) -> GameORM | None:
     game = select(GameORM).where(GameORM.rawg_id == rawg_id)
 
     return session.execute(game).scalar_one_or_none()
+
+def register_user(session: Session, payload: UserRegister) -> UserORM:
+    hashed_password = hash_password(payload.password.get_secret_value())
+    user = UserORM(
+        username=payload.username,
+        hashed_password=hashed_password,
+        email=payload.email
+    )
+    try:
+        session.add(user)
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+
+        if isinstance(exc.orig, UniqueViolation):
+            raise HTTPException(
+                status_code=409,
+                detail="Пользователь уже существует"
+            ) from exc
+        raise 
+    return user
+
+def authenticate_user(session: Session, payload: UserLogin) -> UserORM:
+    query = select(UserORM).where(UserORM.email == payload.email)
+    user = session.execute(query).scalar_one_or_none()
+    if user is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Неверный email или пароль"
+            ) 
+    check_password = verify_password(payload.password.get_secret_value(), user.hashed_password)
+    if not check_password:
+        raise HTTPException(
+            status_code=401,
+            detail="Неверный email или пароль"
+        ) 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+        ) 
+
+    return user

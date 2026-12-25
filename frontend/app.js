@@ -78,17 +78,22 @@ function clearRawgResults() {
   document.getElementById("rawgSearchInput").value = "";
 }
 
-function openModal(id) {
-  document.getElementById(id).classList.add("open");
+const registrationDialog = document.getElementById("registrationDialog");
+const registrationForm = document.getElementById("registrationForm");
+const registrationError = document.getElementById("registrationError");
+const registerButton = registrationForm.querySelector("[type=submit]");
+
+function openRegistration() {
+  registrationDialog.showModal();
 }
 
-function closeModal(id) {
-  document.getElementById(id).classList.remove("open");
-}
-
-function closeModalOnBg(e, id) {
-  if (e.target.id === id) closeModal(id);
-}
+registrationDialog.addEventListener("cancel", event => {
+  if (registerButton.disabled) event.preventDefault();
+});
+registrationDialog.addEventListener("close", () => {
+  registrationForm.reset();
+  registrationError.textContent = "";
+});
 
 function selectUser(id) {
   selectedUserId = id;
@@ -293,7 +298,7 @@ function renderLibrary() {
       <div class="empty-state">
         <h3 style="color:#fff; margin-bottom:8px;">Нет выбранного игрока</h3>
         <p style="margin-bottom:14px;">Создайте первого игрока, чтобы открыть его библиотеку.</p>
-        <button class="btn btn-green" onclick="openModal('userModal')">+ Создать игрока</button>
+        <button class="btn btn-green" onclick="openRegistration()">Зарегистрироваться</button>
       </div>
     `;
     grid.innerHTML = "";
@@ -324,7 +329,6 @@ function renderLibrary() {
         <div class="big-avatar">${escapeHtml(current.username.slice(0, 2).toUpperCase())}</div>
         <div>
           <div class="profile-name">${escapeHtml(current.username)}</div>
-          <div class="profile-status">● В сети • GameVault Deck OS</div>
         </div>
       </div>
       <div class="profile-right">
@@ -508,25 +512,54 @@ function renderStore() {
   }).join("");
 }
 
-async function createUser(e) {
-  e.preventDefault();
-  const username = document.getElementById("usernameInput").value.trim();
-  if (!username) return;
+registrationForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (registerButton.disabled) return;
 
-  const res = await fetch(`${API}/users`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username })
-  });
-  if (res.ok) {
-    const created = await res.json();
-    selectedUserId = created.id;
-    closeModal("userModal");
-    e.target.reset();
-    showToast("Аккаунт создан", `Добро пожаловать, ${username}`);
+  const payload = Object.fromEntries(new FormData(registrationForm));
+  const cancelButton = registrationForm.querySelector("[type=button]");
+  registerButton.disabled = cancelButton.disabled = true;
+  registerButton.textContent = "Создаём аккаунт…";
+  registrationError.textContent = "";
+  try {
+    const res = await fetch(`${API}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (res.status === 409) {
+      registrationError.textContent = "Аккаунт с таким никнеймом или почтой уже существует.";
+      return;
+    }
+    if (res.status === 422) {
+      const data = await res.json();
+      const field = data.detail?.[0]?.loc?.at(-1);
+      const messages = {
+        username: "Введите никнейм длиной от 2 до 20 символов без пробелов.",
+        email: "Проверьте адрес электронной почты.",
+        password: "Введите пароль длиной от 8 до 128 символов."
+      };
+      registrationError.textContent = messages[field] || "Проверьте введённые данные.";
+      registrationForm.elements.namedItem(field)?.focus();
+      return;
+    }
+    if (!res.ok) {
+      registrationError.textContent = "Ошибка сервера. Попробуйте зарегистрироваться позже.";
+      return;
+    }
+    const { id, username } = await res.json();
+    selectedUserId = id;
+    registrationDialog.close();
+    showToast("Аккаунт создан", `Игрок ${username} зарегистрирован.`);
     loadAll();
+  } catch {
+    registrationError.textContent = "Не удалось получить ответ сервера. Проверьте подключение.";
+  } finally {
+    registerButton.disabled = cancelButton.disabled = false;
+    registerButton.textContent = "Создать аккаунт";
   }
-}
+});
 
 async function deleteUser(userId) {
   const target = users.find(u => u.id === userId);

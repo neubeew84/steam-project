@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-gamevault}"
-      DATABASE_URL: "postgresql+psycopg://gamevault:${POSTGRES_PASSWORD:-gamevault}@postgres:5432/gamevault"
+      DATABASE_URL: "postgresql+psycopg://gamevault:${POSTGRES_PASSWORD:-gamevault}@postgres:5432/${POSTGRES_DB:-gamevault_dev}"
     depends_on:
       - postgres
 
@@ -18,7 +18,7 @@ services:
       - "5433:5432"
     environment:
       POSTGRES_USER: gamevault
-      POSTGRES_DB: gamevault
+      POSTGRES_DB: "${POSTGRES_DB:-gamevault_dev}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-gamevault}"
     volumes:
       - postgres_data:/var/lib/postgresql

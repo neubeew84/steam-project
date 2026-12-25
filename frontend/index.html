@@ -44,7 +44,7 @@
 
       <div class="sidebar-label">
         <span>Аккаунты (<span id="usersCount">0</span>)</span>
-        <button class="btn btn-ghost" onclick="openModal('userModal')">+ Игрок</button>
+        <button class="btn btn-ghost" onclick="openRegistration()">Регистрация</button>
       </div>
 
       <div class="player-tree" id="playerTree"></div>
@@ -133,21 +133,34 @@
     </main>
   </div>
 
-  <div class="modal-backdrop" id="userModal" onclick="closeModalOnBg(event, 'userModal')">
-    <form class="modal-box" onsubmit="createUser(event)">
-      <h3>Новый аккаунт игрока</h3>
+  <dialog class="modal-box" id="registrationDialog" aria-labelledby="registrationTitle">
+    <form id="registrationForm" method="post">
+      <h2 id="registrationTitle">Регистрация</h2>
       <div class="form-group">
-        <label>Никнейм</label>
-        <input id="usernameInput" placeholder="Например, har1se" required />
+        <label for="usernameInput">Никнейм</label>
+        <input id="usernameInput" name="username" autocomplete="username" autofocus required
+          minlength="2" maxlength="20" pattern="\S+" aria-describedby="usernameHint" />
+        <small id="usernameHint">От 2 до 20 символов, без пробелов.</small>
       </div>
+      <div class="form-group">
+        <label for="emailInput">Электронная почта</label>
+        <input id="emailInput" name="email" type="email" autocomplete="email" required />
+      </div>
+      <div class="form-group">
+        <label for="passwordInput">Пароль</label>
+        <input id="passwordInput" name="password" type="password" autocomplete="new-password"
+          minlength="8" maxlength="128" required aria-describedby="passwordHint" />
+        <small id="passwordHint">От 8 до 128 символов.</small>
+      </div>
+      <p class="form-error" id="registrationError" role="alert"></p>
       <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('userModal')">Отмена</button>
+        <button type="button" class="btn btn-ghost" onclick="registrationDialog.close()">Отмена</button>
         <button type="submit" class="btn btn-green">Создать аккаунт</button>
       </div>
     </form>
-  </div>
+  </dialog>
 
-  <div class="toast-container" id="toastContainer"></div>
+  <div class="toast-container" id="toastContainer" role="status"></div>
 
   <script src="app.js"></script>
 </body>

@@ -531,13 +531,6 @@ main.content {
   letter-spacing: -0.3px;
 }
 
-.profile-status {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--deck-cyan);
-  margin-top: 4px;
-}
-
 .profile-right {
   display: flex;
   align-items: center;
@@ -997,33 +990,25 @@ main.content {
 }
 
 /* Modal */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
+.modal-box::backdrop {
   background: rgba(5, 8, 13, 0.82);
   backdrop-filter: blur(8px);
-  display: none;
-  place-items: center;
-  z-index: 100;
-  padding: 16px;
-}
-.modal-backdrop.open {
-  display: grid;
 }
 
 .modal-box {
   background: var(--bg-surface);
   border: 1px solid var(--border-active);
   border-radius: var(--radius-lg);
-  width: 100%;
-  max-width: 410px;
+  width: min(410px, calc(100% - 32px));
+  margin: auto;
+  color-scheme: dark;
   padding: 26px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 0 3px var(--deck-blue-glow);
 }
 
-.modal-box h3 {
+.modal-box h2 {
   color: #fff;
-  font-size: 18px;
+  font-size: 24px;
   font-weight: 700;
   margin-bottom: 18px;
 }
@@ -1053,6 +1038,18 @@ main.content {
 .form-group input:focus {
   border-color: var(--deck-blue);
   box-shadow: 0 0 0 3px var(--deck-blue-glow);
+}
+
+.form-group small {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.form-error {
+  color: #fca5a5;
+  font-size: 14px;
 }
 
 .modal-actions {
@@ -1149,5 +1146,24 @@ main.content {
   }
   main.content {
     padding: 20px 16px;
+  }
+}
+
+@media (max-width: 680px) {
+  header.steam-header {
+    height: auto;
+    padding-block: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .header-left,
+  .header-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .nav-tab {
+    padding-inline: 10px;
   }
 }
