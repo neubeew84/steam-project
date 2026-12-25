@@ -11,13 +11,12 @@ def get_all_users(session: Session) -> list[UserORM]:
     query = select(UserORM).options(selectinload(UserORM.games))
     return session.execute(query).scalars().all()
 
-def create_user(session: Session, username: str) -> UserORM:
-    new_user = UserORM(username=username)
+def get_user(session: Session, user_id: int) -> UserORM:
+    user = session.get(UserORM, user_id, options=[selectinload(UserORM.games)])
 
-    session.add(new_user)
-    session.commit()
-
-    return new_user
+    if user is None:
+        raise HTTPException(status_code=404, detail="Игрок не найден")
+    return user
 
 def update_user(session: Session, user_id: int, new_username: str) -> UserORM:
     query = (
