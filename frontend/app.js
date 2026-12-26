@@ -751,7 +751,6 @@ function syncGameForm() {
   statusInput.value = item?.status || initialGameStatus;
   hoursInput.value = item?.hours_played || 0;
   ratingInput.value = item?.rating ?? "";
-  ratingInput.options[0].disabled = item?.rating != null;
   removeButton.hidden = item?.id == null;
   gameSubmit.textContent = item ? "Сохранить" : "Добавить";
   gameSubmit.disabled = Boolean(item && item.id == null);
@@ -801,7 +800,15 @@ async function changeEntry(remove) {
     hours_played: Number(hoursInput.value),
     rating: ratingInput.value === "" ? null : Number(ratingInput.value)
   };
-  if (!entry) {
+  if (method === "PATCH") {
+    for (const field of Object.keys(data)) {
+      if (data[field] === entry[field]) delete data[field];
+    }
+    if (!Object.keys(data).length) {
+      gameDialog.close();
+      return;
+    }
+  } else if (method === "POST") {
     data.user_id = selectedUserId;
     data.game_id = Number(picker.value);
   }
@@ -836,6 +843,14 @@ async function changeEntry(remove) {
       const error = await response.json().catch(() => ({}));
       gameError.textContent = typeof error.detail === "string" ? error.detail : "Не удалось обновить библиотеку.";
       return;
+    }
+    if (method === "PATCH" && data.rating === null) {
+      const updated = await response.json();
+      if (updated.rating !== null) {
+        gameError.textContent = "Сервер сохранил прежнюю оценку. Снять её не удалось.";
+        await loadAll();
+        return;
+      }
     }
     const title = picker.selectedOptions[0].text;
     if (!entry) resetLibraryFilters();

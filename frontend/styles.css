@@ -213,7 +213,7 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
 #starterHeading h2 { font-size: 21px; }
 #starterHeading svg { width: 16px; height: 16px; }
 .starting .shelf-filters h2 { letter-spacing: .055em; font-size: 11px; }
-.starting .card-actions { margin: 0; padding: 0; }
+.starting .card-actions { display: contents; }
 .starting .card-body { gap: 0; }
 .starting .meta { margin-top: 7px; }
 .quick-add {
@@ -222,7 +222,7 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
   border-radius: inherit;
 }
 .quick-add:focus-visible { outline-offset: -3px; }
-.quick-add svg {
+.starting .quick-add svg {
   position: absolute;
   top: 10px;
   right: 10px;
@@ -235,7 +235,7 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
   border: 1px solid #ffffff40;
   backdrop-filter: blur(6px);
 }
-.quick-add:hover svg, .quick-add:focus-visible svg { background: var(--accent); color: var(--base); }
+.starting .quick-add:hover svg, .starting .quick-add:focus-visible svg { background: var(--accent); color: var(--base); }
 .starting .list-view .quick-add svg { top: 50%; transform: translateY(-50%); }
 .starting .list-view .card-body { padding-right: 48px; gap: 8px; }
 .starting .list-view .meta { margin-top: 0; }
