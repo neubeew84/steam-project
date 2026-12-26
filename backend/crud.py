@@ -94,8 +94,21 @@ def add_game_to_user(
         status=status, 
         hours_played=hours_played
     )
-    session.add(user_game)
-    session.commit()
+    try:
+        session.add(user_game)
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+
+        if (
+            isinstance(exc.orig, UniqueViolation)
+            and exc.orig.diag.constraint_name == "uq_user_games_user_game"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Эта игра уже есть в библиотеке игрока"
+            ) from exc
+        raise 
     return user_game
 
 def update_user_game(

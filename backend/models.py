@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Mapped, mapped_column, DeclarativeBase, relationship
-from sqlalchemy import ForeignKey, String, Text, true, false, DateTime, func
+from sqlalchemy import ForeignKey, String, Text, UniqueConstraint, true, false, DateTime, func
 import enum 
 from datetime import datetime
 
@@ -46,6 +46,14 @@ class GameORM(Base):
 
 class UserGameORM(Base):
     __tablename__ = "user_games"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "game_id",
+            name="uq_user_games_user_game",
+        ),
+    )
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))

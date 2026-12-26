@@ -51,4 +51,6 @@ def downgrade() -> None:
     op.drop_table('user_games')
     op.drop_table('users')
     op.drop_table('games')
+    sa.Enum(name="playstatusenum").drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name="genreenum").drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###
