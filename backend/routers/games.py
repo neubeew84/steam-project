@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, status
-from schemas import GameRead, GameCreate
+from schemas import GameRead
 from sqlalchemy.orm import Session
 from database import get_db
 import crud
@@ -12,4 +12,4 @@ def read_game(session: Session = Depends(get_db)):
 
 @router.delete("/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_game(game_id: int, session: Session = Depends(get_db)):
-    crud.delete_game(session, game_id)
+    pass

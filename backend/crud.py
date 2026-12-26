@@ -4,7 +4,7 @@ from models import UserGameORM, GameORM, UserORM, GenreEnum, PlayStatusEnum
 from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload, Session
 from sqlalchemy.exc import IntegrityError
-from schemas import UserRegister, UserLogin
+from schemas import UserRegister, UserLogin, UserGameUpdate, UserUpdate
 from security import hash_password, verify_password
 
 def get_all_users(session: Session) -> list[UserORM]:
@@ -18,25 +18,25 @@ def get_user(session: Session, user_id: int) -> UserORM:
         raise HTTPException(status_code=404, detail="Игрок не найден")
     return user
 
-def update_user(session: Session, user_id: int, new_username: str) -> UserORM:
-    query = (
-        update(UserORM)
-        .where(UserORM.id == user_id)
-        .values(username = new_username)
-        .returning(UserORM)
-    )
+def update_user(session: Session, user: UserORM, payload: UserUpdate) -> UserORM:
+    data = payload.model_dump(exclude_unset=True)
+    for field, value in data.items():
+        setattr(user, field, value)
 
-    user = session.execute(query).scalar_one_or_none()
-
-    if user is None:
-        raise HTTPException(status_code=404, detail="Игрок не найден")
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        
+        if isinstance(exc.orig, UniqueViolation):
+            raise HTTPException(
+                status_code=409,
+                detail="Имя пользователя или email уже заняты"
+            ) from exc
+        raise 
     return user
 
-def delete_user(session: Session, user_id: int) -> None:
-    user = session.get(UserORM, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="Игрок не найден")
+def delete_user(session: Session, user: UserORM) -> None:
     session.delete(user)
     session.commit()
 
@@ -63,6 +63,12 @@ def delete_game(session: Session, game_id: int) -> None:
     session.delete(game)
     session.commit()
 
+def get_user_library(session: Session, user_id: int) -> list[UserGameORM]:
+    query = select(UserGameORM).options(selectinload(UserGameORM.game)).where(UserGameORM.user_id == user_id)
+    library = session.execute(query).scalars().all()
+
+    return library
+
 def add_game_to_user(
         session: Session, 
         user_id: int, 
@@ -70,12 +76,11 @@ def add_game_to_user(
         status: PlayStatusEnum = PlayStatusEnum.backlog,
         rating: int | None = None,
         hours_played: int = 0
-        ) -> UserGameORM:
-    user = session.get(UserORM, user_id)
+    ) -> UserGameORM:
     game = session.get(GameORM, game_id)
 
-    if user is None or game is None:
-        raise HTTPException(status_code=404, detail="Игра или игрок не найдена")
+    if game is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена")
 
     existing = session.execute(
         select(UserGameORM).where(
@@ -84,45 +89,36 @@ def add_game_to_user(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        raise HTTPException(status_code=400, detail="Эта игра уже есть в библиотеке игрока")
+        raise HTTPException(status_code=409, detail="Эта игра уже есть в библиотеке игрока")
     
     user_game = UserGameORM(
         user_id=user_id,
         game_id=game_id,
         rating=rating, 
         status=status, 
-        hours_played=hours_played)
+        hours_played=hours_played
+    )
     session.add(user_game)
     session.commit()
     return user_game
 
-def delete_user_game(session: Session, user_game_id: int) -> None:
-    user_game = session.get(UserGameORM, user_game_id)
-    if user_game is None:
-        raise HTTPException(status_code=404, detail="Игра или игрок не найдена")
-    session.delete(user_game)
-    session.commit()
-
 def update_user_game(
         session: Session, 
-        user_game_id: int,  
-        status: PlayStatusEnum | None = None, 
-        rating: int | None = None,
-        hours_played: int | None = None) -> UserGameORM:
-    user_game = session.get(UserGameORM, user_game_id)
-
-    if user_game is None:
-        raise HTTPException(status_code=404, detail="Запись в библиотеке не найдена")
-
-    if rating is not None:
-        user_game.rating = rating
-    if status is not None:
-        user_game.status = status
-    if hours_played is not None:
-        user_game.hours_played = hours_played
+        user_game: UserGameORM,
+        payload: UserGameUpdate
+    ) -> UserGameORM:
+    data = payload.model_dump(exclude_unset=True)
+    for field, value in data.items():
+        setattr(user_game, field, value)
 
     session.commit()
     return user_game
+    
+
+def delete_user_game(session: Session, payload: UserGameORM) -> None:
+    session.delete(payload)
+    session.commit()
+
 
 def get_game_by_title(session: Session, title: str) -> GameORM | None:
     game = select(GameORM).where(GameORM.title == title)

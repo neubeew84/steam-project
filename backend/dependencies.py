@@ -3,8 +3,9 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Annotated
 from sqlalchemy.orm import Session
 from database import get_db
-from models import UserORM
+from models import UserORM, UserGameORM
 from security import validate_access_token
+from sqlalchemy import select
 
 bearer_schema = HTTPBearer(auto_error=False)
 
@@ -52,3 +53,19 @@ def get_current_user(
     return user
 
 CurrentUser = Annotated[UserORM, Depends(get_current_user)]
+
+def get_user_game_or_404(user_game_id: int, user: CurrentUser, session: Session = Depends(get_db)) -> UserGameORM:
+    query = select(UserGameORM).where(
+        UserGameORM.id == user_game_id,
+        UserGameORM.user_id == user.id
+    )
+    user_game = session.execute(query).scalar_one_or_none()
+    if user_game is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Запись отсутствует или принадлежит другому игроку"
+        )
+
+    return user_game
+
+UserGameDep = Annotated[UserGameORM, Depends(get_user_game_or_404)]
