@@ -12,11 +12,11 @@ def user_profile(user: CurrentUser):
     return user
 
 @router.get("", response_model=list[UserRead])
-def read_users(session: Session = Depends(get_db)):
+def read_users(user: CurrentUser, session: Session = Depends(get_db)):
     return crud.get_all_users(session)
 
 @router.get("/{user_id}", response_model=UserRead)
-def read_user(user_id: int, session: Session = Depends(get_db)):
+def read_user(user_id: int, user: CurrentUser, session: Session = Depends(get_db)):
     return crud.get_user(session, user_id)
 
 

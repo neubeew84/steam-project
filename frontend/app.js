@@ -149,6 +149,9 @@ function signOut() {
   signedInUser = null;
   selectedUserId = null;
   users = [];
+  playerSearch.value = "";
+  playerTree.replaceChildren();
+  usersCount.textContent = "";
   resetLibraryFilters();
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   profileForm.reset();
@@ -286,6 +289,10 @@ function showMyLibrary() {
 }
 
 const playersDialog = document.getElementById("playersDialog");
+const playerSearch = document.getElementById("playerSearch");
+const playerTree = document.getElementById("playerTree");
+const usersCount = document.getElementById("usersCount");
+let playersRequestId = 0;
 
 function selectUser(id) {
   if (selectedUserId !== id) resetLibraryFilters();
@@ -296,20 +303,26 @@ function selectUser(id) {
 }
 
 async function openPlayers() {
-  const input = document.getElementById("playerSearch");
-  const tree = document.getElementById("playerTree");
-  input.value = "";
-  tree.textContent = "Загружаем игроков…";
-  document.getElementById("usersCount").textContent = "";
+  if (!signedInUser) return openLogin();
+  const requestId = ++playersRequestId;
+  playerSearch.value = "";
+  playerSearch.disabled = true;
+  playerTree.textContent = "Загружаем игроков…";
+  usersCount.textContent = "";
   playersDialog.showModal();
-  input.focus();
   try {
-    const response = await fetch(`${API}/users`, { signal: AbortSignal.timeout(20000) });
+    const response = await privateRequest("/users");
     if (!response.ok) throw new Error();
-    users = await response.json();
+    const players = await response.json();
+    if (!playersDialog.open || requestId !== playersRequestId) return;
+    users = players;
+    playerSearch.disabled = false;
+    playerSearch.focus();
     renderPlayers();
   } catch {
-    tree.textContent = "Не удалось загрузить игроков.";
+    if (playersDialog.open && requestId === playersRequestId) {
+      playerTree.textContent = "Не удалось загрузить игроков.";
+    }
   }
 }
 
@@ -425,7 +438,7 @@ async function loadRecommendations(notify = false) {
 function renderAll() {
   updateRecommendationVisibility();
   renderHeaderAccount();
-  if (document.getElementById("playersDialog").open) renderPlayers();
+  if (playersDialog.open && !playerSearch.disabled) renderPlayers();
   renderLibrary();
   renderStore();
   renderRecommendations();
@@ -435,6 +448,7 @@ function renderAll() {
 }
 
 function renderHeaderAccount() {
+  document.getElementById("playersButton").hidden = !signedInUser;
   document.getElementById("headerAccount").hidden = !signedInUser;
   document.getElementById("signupButton").hidden = Boolean(signedInUser);
   const name = document.getElementById("sessionUsername");
@@ -445,10 +459,9 @@ function renderHeaderAccount() {
 }
 
 function renderPlayers() {
-  const query = document.getElementById("playerSearch").value.toLowerCase().trim();
-  document.getElementById("usersCount").textContent = users.length;
-  const tree = document.getElementById("playerTree");
-  tree.innerHTML = users.map(player => {
+  const query = playerSearch.value.toLowerCase().trim();
+  usersCount.textContent = users.length;
+  playerTree.innerHTML = users.map(player => {
     const user = player.id === signedInUser?.id ? signedInUser : player;
     const items = getUserLibraryItems(user);
     const matching = items.filter(item => item.game.title.toLowerCase().includes(query));
@@ -524,7 +537,7 @@ function renderLibrary() {
         ${games.length ? `<button class="btn btn-ghost" onclick="goToRawgSearch()">${icon("search")} Найти в RAWG</button>` : ""}
       ` : `
         <span>Только просмотр</span>
-        <button class="btn btn-ghost" onclick="showMyLibrary()">${signedInUser ? "Моя библиотека" : "На главную"}</button>
+        <button class="btn btn-ghost" onclick="showMyLibrary()">Моя библиотека</button>
       `}
     </div>
   </div>`;
@@ -1046,23 +1059,27 @@ async function importRawgGame(rawgId, btn) {
 
 async function refreshLibrary() {
   if (!await restoreSession()) return false;
-  if (!selectedUserId || viewingOwnLibrary()) return true;
+  if (!signedInUser || !selectedUserId || viewingOwnLibrary()) return true;
   const id = selectedUserId;
+  const revision = sessionRevision;
   try {
-    const response = await fetch(`${API}/users/${id}`, { signal: AbortSignal.timeout(20000) });
-    if (response.status === 404 && selectedUserId === id) {
+    const response = await privateRequest(`/users/${id}`);
+    if (revision !== sessionRevision || selectedUserId !== id) return false;
+    if (response.status === 404) {
       showMyLibrary();
       showToast("Игрок не найден", "Профиль больше недоступен.", true);
       return false;
     }
     if (!response.ok) throw new Error();
     const player = await response.json();
-    if (selectedUserId !== id) return false;
+    if (revision !== sessionRevision || selectedUserId !== id) return false;
     users = users.map(user => user.id === id ? player : user);
     renderLibrary();
     return true;
   } catch {
-    showToast("Ошибка обновления", "Не удалось загрузить библиотеку игрока.", true);
+    if (revision === sessionRevision && selectedUserId === id) {
+      showToast("Ошибка обновления", "Не удалось загрузить библиотеку игрока.", true);
+    }
     return false;
   }
 }

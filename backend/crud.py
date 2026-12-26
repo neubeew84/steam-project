@@ -57,11 +57,7 @@ def create_game(session: Session, title: str, genre: GenreEnum, release_year: in
     return game
 
 def delete_game(session: Session, game_id: int) -> None:
-    game = session.get(GameORM, game_id)
-    if game is None:
-        raise HTTPException(status_code=404, detail="Игра не найдена")
-    session.delete(game)
-    session.commit()
+    pass
 
 def get_user_library(session: Session, user_id: int) -> list[UserGameORM]:
     query = select(UserGameORM).options(selectinload(UserGameORM.game)).where(UserGameORM.user_id == user_id)
