@@ -6,11 +6,12 @@ from sqlalchemy.orm import Session
 import crud
 from database import get_db
 from schemas import GameRead
+from dependencies import UserAdminDep
 
 router = APIRouter(prefix="/rawg", tags=["RAWG"])
 
 @router.get("/search")
-async def search_rawg_games(q: str = Query(..., min_length=2)):
+async def search_rawg_games(user: UserAdminDep, q: str = Query(..., min_length=2)):
     return await search_game(query=q, api_key=settings.rawg_api_key)
 
 def extract_game_field(rawg_data: dict) -> tuple[int, GenreEnum]:
@@ -30,7 +31,7 @@ def extract_game_field(rawg_data: dict) -> tuple[int, GenreEnum]:
     return release_year, GenreEnum.indie
 
 @router.post("/import/{rawg_id}", response_model=GameRead)
-async def import_rawg_game(rawg_id: int, session: Session = Depends(get_db)):
+async def import_rawg_game(user: UserAdminDep, rawg_id: int, session: Session = Depends(get_db)):
     existing_game = crud.get_game_by_rawg_id(session, rawg_id=rawg_id)
     if existing_game is not None:
         return existing_game

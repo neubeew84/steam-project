@@ -2,20 +2,36 @@ from fastapi import HTTPException
 from psycopg.errors import UniqueViolation
 from models import UserGameORM, GameORM, UserORM, GenreEnum, PlayStatusEnum
 from sqlalchemy import select, update
-from sqlalchemy.orm import selectinload, Session
+from sqlalchemy.orm import selectinload, Session, joinedload
 from sqlalchemy.exc import IntegrityError
 from schemas import UserRegister, UserLogin, UserGameUpdate, UserUpdate
 from security import hash_password, verify_password
 
 def get_all_users(session: Session) -> list[UserORM]:
-    query = select(UserORM).options(selectinload(UserORM.games))
+    query = select(UserORM).options(
+    selectinload(UserORM.library)
+    .joinedload(UserGameORM.game)
+)
     return session.execute(query).scalars().all()
 
 def get_user(session: Session, user_id: int) -> UserORM:
-    user = session.get(UserORM, user_id, options=[selectinload(UserORM.games)])
+    query = (
+        select(UserORM)
+        .options(
+            selectinload(UserORM.library)
+            .joinedload(UserGameORM.game)
+        )
+        .where(UserORM.id == user_id)
+    )
+
+    user = session.scalar(query)
 
     if user is None:
-        raise HTTPException(status_code=404, detail="Игрок не найден")
+        raise HTTPException(
+            status_code=404,
+            detail="Игрок не найден"
+        )
+
     return user
 
 def update_user(session: Session, user: UserORM, payload: UserUpdate) -> UserORM:
@@ -57,7 +73,17 @@ def create_game(session: Session, title: str, genre: GenreEnum, release_year: in
     return game
 
 def delete_game(session: Session, game_id: int) -> None:
-    pass
+    query = select(GameORM).where(GameORM.id == game_id)
+    game = session.execute(query).scalar_one_or_none()
+
+    if game is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Игра не существует"
+        )
+
+    session.delete(game)
+    session.commit()
 
 def get_user_library(session: Session, user_id: int) -> list[UserGameORM]:
     query = select(UserGameORM).options(selectinload(UserGameORM.game)).where(UserGameORM.user_id == user_id)

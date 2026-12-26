@@ -69,3 +69,14 @@ def get_user_game_or_404(user_game_id: int, user: CurrentUser, session: Session 
     return user_game
 
 UserGameDep = Annotated[UserGameORM, Depends(get_user_game_or_404)]
+
+def get_current_admin(user: CurrentUser) -> UserORM:
+    if user.is_admin:
+        return user
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Требуются права администратора"
+    )
+
+UserAdminDep = Annotated[UserORM, Depends(get_current_admin)]
