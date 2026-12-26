@@ -391,8 +391,23 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
 }
 .card-actions { gap: 8px; margin-top: auto; padding-top: 8px; }
 .card-actions .btn, .owned { flex: 1; min-height: 40px; }
+.card-actions .btn { white-space: normal; }
+.delete-game:hover, .delete-game:focus-visible, #confirmGameDelete:hover { background: #fd626225; color: var(--danger); }
+#deleteGameWarning { line-height: 1.55; overflow-wrap: anywhere; }
+.unavailable { color: var(--muted); font-size: 14px; padding-block: 10px; }
 .owned { padding-block: 9px; font-size: 14px; }
 .catalog-head { margin-top: 8px; }
+.catalog-head h1 { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.admin-badge {
+  color: var(--accent);
+  background: #bcf76912;
+  border: 1px solid #bcf76938;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
 .search {
   display: flex;
   gap: 12px;

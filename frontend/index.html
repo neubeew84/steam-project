@@ -84,8 +84,12 @@
 
     <section id="view-store" hidden>
       <div class="section-head catalog-head">
-        <h1>Каталог игр</h1>
-        <form class="search" onsubmit="event.preventDefault(); searchRawg()">
+        <h1>Каталог игр <span class="admin-badge" id="adminBadge" hidden>Администратор</span></h1>
+        <label class="search" id="catalogSearch">
+          <span data-icon="search"></span>
+          <input id="catalogQuery" type="search" aria-label="Поиск по каталогу" placeholder="Поиск по каталогу" oninput="renderStore()" />
+        </label>
+        <form class="search" id="rawgSearchForm" hidden onsubmit="event.preventDefault(); searchRawg()">
           <span data-icon="search"></span>
           <input id="rawgSearchInput" type="search" aria-label="Поиск игр в RAWG" placeholder="Поиск игр в RAWG" required minlength="2" />
           <button class="btn btn-primary" id="rawgSearchBtn">Найти</button>
@@ -145,6 +149,15 @@
       </div>
       <button type="button" id="deleteAccount" class="text-btn wide">Удалить мой аккаунт</button>
     </form>
+  </dialog>
+
+  <dialog class="modal-box" id="deleteGameDialog" aria-labelledby="deleteGameTitle" aria-describedby="deleteGameWarning">
+    <h2 id="deleteGameTitle">Удалить игру из каталога?</h2>
+    <p id="deleteGameWarning">«<strong id="deleteGameName"></strong>» исчезнет из библиотек всех игроков. Статусы, часы и оценки будут удалены без возможности восстановления.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">Отмена</button>
+      <button type="button" class="btn btn-danger" id="confirmGameDelete">Удалить для всех</button>
+    </div>
   </dialog>
 
   <dialog class="modal-box" id="gameDialog" aria-labelledby="gameTitle">

@@ -4,6 +4,7 @@ let games = [];
 let recommendedGames = [];
 let recommendationsLoading = true;
 let lastSearchItems = [];
+let rawgSearchRevision = 0;
 let selectedUserId = null;
 let activeGenre = "all";
 const tokenKey = "gamevault.accessToken";
@@ -38,6 +39,7 @@ const paths = {
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2",
   add: "M5 12h14M12 5v14",
   edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
   arrow: "M4 12h16M13 5l7 7-7 7"
 };
 
@@ -103,16 +105,24 @@ function updateRecommendationVisibility() {
   document.getElementById("rawgRecommendationsWrap").hidden = inLibrary && (Boolean(currentPlayer()) || unavailable);
 }
 
+function isAdmin() {
+  return signedInUser?.is_admin === true;
+}
+
 function goToRawgSearch() {
+  if (!isAdmin()) return;
   switchTab("store");
   document.getElementById("rawgSearchInput").focus();
 }
 
 function clearRawgResults() {
+  rawgSearchRevision++;
   lastSearchItems = [];
   document.getElementById("rawgResultsWrap").hidden = true;
   document.getElementById("rawgResultsList").innerHTML = "";
   document.getElementById("rawgSearchInput").value = "";
+  document.getElementById("rawgSearchBtn").disabled = false;
+  document.getElementById("rawgSearchBtn").textContent = "Найти";
 }
 
 const registrationDialog = document.getElementById("registrationDialog");
@@ -168,7 +178,8 @@ sessionButton.addEventListener("click", () => {
   }
 });
 
-async function privateRequest(path, options = {}, token = sessionStorage.getItem(tokenKey)) {
+async function privateRequest(path, { adminOnly = false, ...options } = {}, token = sessionStorage.getItem(tokenKey)) {
+  if (adminOnly && !isAdmin()) return null;
   if (!token) throw new Error("Войди в аккаунт.");
   const response = await fetch(API + path, {
     ...options,
@@ -176,13 +187,28 @@ async function privateRequest(path, options = {}, token = sessionStorage.getItem
     cache: "no-store",
     signal: AbortSignal.timeout(20000)
   });
+  if (response.status === 403) {
+    const { detail } = await response.clone().json().catch(() => ({}));
+    if (detail !== "Пользователь заблокирован") {
+      if (!adminOnly) return response;
+      if (sessionStorage.getItem(tokenKey) === token && isAdmin()) {
+        signedInUser.is_admin = false;
+        sessionRevision++;
+        renderAll();
+        showToast("Доступ ограничен", "Требуются права администратора.", true);
+      }
+      return null;
+    }
+  }
   if (response.status === 401 || response.status === 403) {
     if (sessionStorage.getItem(tokenKey) === token) {
       signOut();
       showToast("Сеанс завершён", response.status === 403 ? "Аккаунт заблокирован." : "Войди снова.", true);
     }
+    if (adminOnly) return null;
     throw new Error("Сеанс завершён.");
   }
+  if (adminOnly && (sessionStorage.getItem(tokenKey) !== token || !isAdmin())) return null;
   return response;
 }
 
@@ -436,6 +462,14 @@ async function loadRecommendations(notify = false) {
 }
 
 function renderAll() {
+  if (!isAdmin()) {
+    clearRawgResults();
+    deleteGameDialog.close();
+    if (pendingRawgId !== null) {
+      gameDialog.close();
+      pendingRawgId = null;
+    }
+  }
   updateRecommendationVisibility();
   renderHeaderAccount();
   if (playersDialog.open && !playerSearch.disabled) renderPlayers();
@@ -516,8 +550,10 @@ function renderLibrary() {
   const average = rated.length
     ? (rated.reduce((sum, item) => sum + item.rating, 0) / rated.length).toLocaleString("ru", { maximumFractionDigits: 1 })
     : "—";
+  const rawgSuggestions = starting && isAdmin() && recommendedGames.length > 0;
+  document.getElementById("reloadSuggestions").hidden = !isAdmin();
   const emptyMessage = ownLibrary
-    ? "Выбери первую игру из подборки или найди её в каталоге."
+    ? (rawgSuggestions ? "Выбери первую игру из подборки или найди её в каталоге." : "Добавь первую игру из каталога.")
     : "У этого игрока пока нет игр.";
   profile.innerHTML = `<div class="profile">
     <button class="player-link" onclick="openPlayers()" title="Выбрать игрока">
@@ -533,8 +569,9 @@ function renderLibrary() {
     </dl>`}
     <div class="actions">
       ${ownLibrary ? `
-        <button class="btn btn-primary" onclick="openGame()">${icon("add")} Добавить игру</button>
-        ${games.length ? `<button class="btn btn-ghost" onclick="goToRawgSearch()">${icon("search")} Найти в RAWG</button>` : ""}
+        ${games.length ? `<button class="btn btn-primary" onclick="openGame()">${icon("add")} Добавить игру</button>` : ""}
+        ${isAdmin() ? `<button class="btn btn-ghost" onclick="goToRawgSearch()">${icon("search")} Найти в RAWG</button>`
+          : `<button class="btn btn-ghost" onclick="switchTab('store')">${icon("compass")} Открыть каталог</button>`}
       ` : `
         <span>Только просмотр</span>
         <button class="btn btn-ghost" onclick="showMyLibrary()">Моя библиотека</button>
@@ -547,11 +584,11 @@ function renderLibrary() {
   }
   document.getElementById("collectionTitle").textContent = starting ? "Статус при добавлении" : "Коллекция";
   document.getElementById("mobileStatus").setAttribute("aria-label", starting ? "Статус при добавлении" : "Статус прохождения");
-  librarySearch.placeholder = starting ? "Поиск в подборке" : "Поиск по библиотеке";
+  librarySearch.placeholder = starting ? (rawgSuggestions ? "Поиск в подборке" : "Поиск по каталогу") : "Поиск по библиотеке";
   librarySearch.setAttribute("aria-label", librarySearch.placeholder);
   librarySort.querySelector('[value="hours"]').hidden = starting;
-  librarySort.querySelector('[value="popular"]').hidden = !starting || !recommendedGames.length;
-  const sortMode = starting && recommendedGames.length ? "suggestions" : "library";
+  librarySort.querySelector('[value="popular"]').hidden = !rawgSuggestions;
+  const sortMode = rawgSuggestions ? "suggestions" : "library";
   if (librarySort.dataset.mode !== sortMode || librarySort.selectedOptions[0].hidden) {
     librarySort.value = sortMode === "suggestions" ? "popular" : "title";
     librarySort.dataset.mode = sortMode;
@@ -565,7 +602,7 @@ function renderLibrary() {
     else activeStatus = value;
     renderLibrary();
   }, "mobileStatus", starting ? null : counts);
-  const availableGenres = starting && recommendedGames.length
+  const availableGenres = rawgSuggestions
     ? Object.fromEntries(recommendedGames.flatMap(game => game.genres || []).map(name => [name, genreLabel(name)]))
     : genres;
   if (!Object.hasOwn(availableGenres, libraryGenre)) libraryGenre = "all";
@@ -582,7 +619,7 @@ function genreLabel(name) {
 }
 
 function renderSuggestions(query) {
-  const rawg = recommendedGames.length > 0;
+  const rawg = isAdmin() && recommendedGames.length > 0;
   const source = rawg ? recommendedGames : games;
   document.getElementById("starterTitle").textContent = rawg ? "Популярное в RAWG" : "Игры из каталога";
   const matches = source.filter(game =>
@@ -594,11 +631,13 @@ function renderSuggestions(query) {
   if (librarySort.value === "year") matches.sort((a, b) => year(b) - year(a));
   if (librarySort.value === "rating") matches.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
   if (!source.length) {
-    libraryGrid.innerHTML = `<div class="empty-state">${recommendationsLoading ? "Загружаем игры…" : "Подборка недоступна. Попробуй обновить её или найти игру в RAWG."}</div>`;
+    libraryGrid.innerHTML = `<div class="empty-state">${recommendationsLoading ? "Загружаем игры…" : "В каталоге пока нет игр."}</div>`;
     return;
   }
+  const searchAction = isAdmin()
+    ? `<button class="text-btn" onclick="goToRawgSearch(); document.getElementById('rawgSearchInput').value = librarySearch.value">Искать в RAWG</button>` : "";
   libraryGrid.innerHTML = matches.map(game => storeCard(game, rawg, true)).join("") ||
-    `<div class="empty-state">В подборке совпадений нет. <button class="text-btn" onclick="goToRawgSearch(); document.getElementById('rawgSearchInput').value = librarySearch.value">Искать в RAWG</button></div>`;
+    `<div class="empty-state">Совпадений нет. ${searchAction}</div>`;
 }
 
 function renderCollection() {
@@ -646,7 +685,9 @@ function storeCard(game, fromRawg, starter = false) {
   const genre = fromRawg ? genreLabel(game.genres?.[0] || "") : genres[game.genre];
   const year = game.release_year || game.released?.slice(0, 4);
   let action;
-  if (!signedInUser) {
+  if (fromRawg && !inCatalog && !isAdmin()) {
+    action = '<span class="unavailable">Пока нет в каталоге</span>';
+  } else if (!signedInUser) {
     action = '<button class="btn btn-ghost" onclick="openLogin()">Войти в аккаунт</button>';
   } else if (starter) {
     const click = gameId ? `openGame(${gameId})` : `openSuggestion(${game.rawg_id})`;
@@ -668,6 +709,7 @@ function storeCard(game, fromRawg, starter = false) {
       </div>
       <div class="card-actions">
         ${action}
+        ${isAdmin() && !fromRawg && !starter ? `<button class="icon-btn delete-game" title="Удалить из общего каталога" aria-label="Удалить ${escapeHtml(game.title)} из общего каталога" onclick="confirmCatalogDelete(${game.id})">${icon("trash")}</button>` : ""}
       </div>
     </div>
   </article>`;
@@ -686,13 +728,22 @@ function renderRecommendations() {
 
 function renderStore() {
   const list = document.getElementById("storeGamesList");
+  const admin = isAdmin();
+  document.getElementById("adminBadge").hidden = !admin;
+  document.getElementById("rawgSearchForm").hidden = !admin;
+  document.getElementById("catalogSearch").hidden = admin;
+  const query = admin ? "" : document.getElementById("catalogQuery").value.trim().toLowerCase();
   document.getElementById("gamesCount").textContent = games.length;
   renderFilters("genreFilters", genres, activeGenre, value => {
     activeGenre = value;
     renderStore();
   });
-  const filtered = games.filter(game => activeGenre === "all" || game.genre === activeGenre);
-  const emptyText = games.length ? "В этом жанре пока нет игр." : "Найди игру в RAWG или добавь её из подборки ниже.";
+  const filtered = games.filter(game =>
+    (activeGenre === "all" || game.genre === activeGenre) && game.title.toLowerCase().includes(query)
+  );
+  const emptyText = games.length
+    ? (query ? "По этому запросу игр не найдено." : "В этом жанре пока нет игр.")
+    : (admin ? "Найди игру в RAWG или добавь её из подборки ниже." : "В каталоге пока нет игр.");
   list.innerHTML = filtered.map(game => storeCard(game, false)).join("") ||
     `<div class="empty-state">${emptyText}</div>`;
 }
@@ -851,7 +902,7 @@ function syncGameForm() {
 }
 
 function openSuggestion(rawgId) {
-  if (!viewingOwnLibrary()) return;
+  if (!isAdmin() || !viewingOwnLibrary()) return;
   const game = recommendedGames.find(item => item.rawg_id === rawgId);
   if (!game) return;
   pendingRawgId = rawgId;
@@ -882,7 +933,8 @@ function openGame(gameId) {
     const firstNew = games.find(game => !owned.some(item => item.game.id === game.id));
     if (firstNew) picker.value = firstNew.id;
   } else {
-    goToRawgSearch();
+    if (isAdmin()) goToRawgSearch();
+    else switchTab("store");
     return;
   }
   document.getElementById("gamePicker").hidden = Boolean(gameId);
@@ -919,15 +971,13 @@ async function changeEntry(remove) {
   controls.forEach(el => el.disabled = true);
   try {
     if (pendingRawgId !== null) {
-      const imported = await fetch(`${API}/rawg/import/${pendingRawgId}`, {
-        method: "POST",
-        signal: AbortSignal.timeout(20000)
-      });
-      if (!imported.ok) {
-        gameError.textContent = "Не удалось загрузить игру из RAWG. Попробуй снова.";
+      const result = await requestRawgImport(pendingRawgId);
+      if (!result || !isAdmin() || signedInUser.id !== accountId) return;
+      if (result.error) {
+        gameError.textContent = result.error;
         return;
       }
-      const game = await imported.json();
+      const { game } = result;
       if (!games.some(item => item.id === game.id)) games.push(game);
       picker.replaceChildren(new Option(game.title, game.id));
       data.game_id = game.id;
@@ -989,28 +1039,34 @@ gameForm.addEventListener("submit", event => {
 removeButton.onclick = () => changeEntry(true);
 
 async function searchRawg() {
+  if (!isAdmin()) return;
   const input = document.getElementById("rawgSearchInput");
   const btn = document.getElementById("rawgSearchBtn");
   const wrap = document.getElementById("rawgResultsWrap");
   const resultsBox = document.getElementById("rawgResultsList");
   const q = input.value.trim();
 
+  if (btn.disabled) return;
   if (q.length < 2) {
     showToast("Слишком короткий запрос", "Введите минимум 2 символа для поиска", true);
     return;
   }
 
+  const revision = ++rawgSearchRevision;
   btn.disabled = true;
   btn.textContent = "Поиск…";
   try {
-    const res = await fetch(`${API}/rawg/search?q=${encodeURIComponent(q)}`);
+    const res = await privateRequest(`/rawg/search?q=${encodeURIComponent(q)}`, { adminOnly: true });
+    if (!res || revision !== rawgSearchRevision) return;
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       showToast("Ошибка поиска RAWG", errData.detail || `Статус ${res.status}`, true);
       return;
     }
 
-    lastSearchItems = await res.json();
+    const items = await res.json();
+    if (!isAdmin() || revision !== rawgSearchRevision) return;
+    lastSearchItems = items;
     wrap.hidden = false;
 
     if (!lastSearchItems.length) {
@@ -1020,40 +1076,89 @@ async function searchRawg() {
 
     renderRawgCards(lastSearchItems, resultsBox);
   } catch (err) {
-    showToast("Ошибка сети", "Не удалось связаться с сервером", true);
+    if (revision === rawgSearchRevision) showToast("Ошибка сети", "Не удалось связаться с сервером", true);
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Найти";
+    if (revision === rawgSearchRevision) {
+      btn.disabled = false;
+      btn.textContent = "Найти";
+    }
   }
 }
 
+async function requestRawgImport(rawgId) {
+  const res = await privateRequest(`/rawg/import/${rawgId}`, { method: "POST", adminOnly: true });
+  if (!res) return null;
+  if (res.ok) return { game: await res.json() };
+  if (res.status === 409) {
+    // Another import may have committed after the server checked this RAWG ID.
+    const loaded = await loadCatalog();
+    const game = loaded && games.find(item => item.rawg_id === rawgId);
+    if (game) return { game, alreadyInCatalog: true };
+    return { error: "Не удалось найти игру после конфликта импорта. Обнови каталог и попробуй снова." };
+  }
+  const { detail } = await res.json().catch(() => ({}));
+  return { error: typeof detail === "string" ? detail : "Не удалось импортировать игру из RAWG." };
+}
+
 async function importRawgGame(rawgId, btn) {
-  if (!signedInUser) return openLogin();
+  if (!isAdmin() || btn?.disabled) return;
   if (btn) {
     btn.disabled = true;
     btn.textContent = "Импорт…";
   }
   try {
-    const res = await fetch(`${API}/rawg/import/${rawgId}`, { method: "POST" });
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      showToast("Ошибка импорта", errData.detail || `Статус ${res.status}`, true);
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "+ В каталог";
-      }
+    const result = await requestRawgImport(rawgId);
+    if (!result || !isAdmin()) return;
+    if (result.error) {
+      showToast("Ошибка импорта", result.error, true);
       return;
     }
-
-    const created = await res.json();
-    showToast("Игра импортирована", `«${created.title}» добавлена в каталог`);
-    await loadCatalog();
+    showToast(result.alreadyInCatalog ? "Игра уже есть в каталоге" : "Игра в каталоге", result.game.title);
+    if (!result.alreadyInCatalog) await loadCatalog();
   } catch (err) {
     showToast("Ошибка сети", err.message, true);
+  } finally {
     if (btn) {
       btn.disabled = false;
       btn.textContent = "+ В каталог";
     }
+  }
+}
+
+const deleteGameDialog = document.getElementById("deleteGameDialog");
+const confirmGameDelete = document.getElementById("confirmGameDelete");
+
+function confirmCatalogDelete(gameId) {
+  if (!isAdmin() || confirmGameDelete.disabled) return;
+  const game = games.find(item => item.id === gameId);
+  if (!game) return;
+  document.getElementById("deleteGameName").textContent = game.title;
+  confirmGameDelete.onclick = () => deleteCatalogGame(game);
+  deleteGameDialog.showModal();
+}
+
+async function deleteCatalogGame(game) {
+  if (!isAdmin() || !deleteGameDialog.open || confirmGameDelete.disabled) return;
+  confirmGameDelete.disabled = true;
+  deleteGameDialog.close();
+  try {
+    const res = await privateRequest(`/games/${game.id}`, { method: "DELETE", adminOnly: true });
+    if (!res) return;
+    if (!res.ok && res.status !== 404) {
+      showToast("Не удалось удалить игру", game.title, true);
+      return;
+    }
+    games = games.filter(item => item.id !== game.id);
+    for (const player of [signedInUser, ...users]) {
+      player.library = getUserLibraryItems(player).filter(item => item.game.id !== game.id);
+    }
+    sessionRevision++;
+    renderAll();
+    showToast(res.ok ? "Игра удалена из каталога" : "Игры уже нет в каталоге", game.title);
+  } catch {
+    showToast("Ошибка удаления", "Обнови каталог и проверь подключение.", true);
+  } finally {
+    confirmGameDelete.disabled = false;
   }
 }
 

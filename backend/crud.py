@@ -1,16 +1,16 @@
 from fastapi import HTTPException
 from psycopg.errors import UniqueViolation
 from models import UserGameORM, GameORM, UserORM, GenreEnum, PlayStatusEnum
-from sqlalchemy import select, update
-from sqlalchemy.orm import selectinload, Session, joinedload
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload, Session
 from sqlalchemy.exc import IntegrityError
 from schemas import UserRegister, UserLogin, UserGameUpdate, UserUpdate
 from security import hash_password, verify_password
 
 def get_all_users(session: Session) -> list[UserORM]:
     query = select(UserORM).options(
-    selectinload(UserORM.library)
-    .joinedload(UserGameORM.game)
+        selectinload(UserORM.library)
+        .joinedload(UserGameORM.game)
 )
     return session.execute(query).scalars().all()
 
@@ -68,8 +68,18 @@ def create_game(session: Session, title: str, genre: GenreEnum, release_year: in
         rawg_id=rawg_id,
         cover_url=cover_url
     )
-    session.add(game)
-    session.commit()
+    try:
+        session.add(game)
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+
+        if isinstance(exc.orig, UniqueViolation):
+            raise HTTPException(
+                status_code=409,
+                detail="Эта игра уже существует в каталоге"
+            ) from exc
+        raise 
     return game
 
 def delete_game(session: Session, game_id: int) -> None:
