@@ -8,6 +8,7 @@ let selectedUserId = null;
 let activeGenre = "all";
 const tokenKey = "gamevault.accessToken";
 let signedInUser = null;
+let sessionRevision = 0;
 
 let activeStatus = "all";
 let initialGameStatus = "backlog";
@@ -34,7 +35,6 @@ const paths = {
   refresh: "M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2M4 14a8 8 0 0 0 15 2",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
   close: "M6 6l12 12M18 6 6 18",
-  trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2",
   add: "M5 12h14M12 5v14",
   edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
@@ -144,9 +144,16 @@ function openLogin(email = "") {
 }
 
 function signOut() {
+  sessionRevision++;
   sessionStorage.removeItem(tokenKey);
   signedInUser = null;
-  renderHeaderAccount();
+  selectedUserId = null;
+  users = [];
+  resetLibraryFilters();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  profileForm.reset();
+  libraryGrid.replaceChildren();
+  renderAll();
 }
 
 sessionButton.addEventListener("click", () => {
@@ -158,36 +165,52 @@ sessionButton.addEventListener("click", () => {
   }
 });
 
-function fetchProfile(token) {
-  return fetch(`${API}/users/me`, {
-    headers: { Authorization: `Bearer ${token}` },
+async function privateRequest(path, options = {}, token = sessionStorage.getItem(tokenKey)) {
+  if (!token) throw new Error("Войди в аккаунт.");
+  const response = await fetch(API + path, {
+    ...options,
+    headers: { ...options.headers, Authorization: `Bearer ${token}` },
     cache: "no-store",
     signal: AbortSignal.timeout(20000)
   });
+  if (response.status === 401 || response.status === 403) {
+    if (sessionStorage.getItem(tokenKey) === token) {
+      signOut();
+      showToast("Сеанс завершён", response.status === 403 ? "Аккаунт заблокирован." : "Войди снова.", true);
+    }
+    throw new Error("Сеанс завершён.");
+  }
+  return response;
+}
+
+async function fetchAccount(token) {
+  const [profile, library] = await Promise.all([
+    privateRequest("/users/me", {}, token),
+    privateRequest("/user-games", {}, token)
+  ]);
+  if (!profile.ok || !library.ok) throw new Error("Не удалось загрузить профиль и библиотеку.");
+  return { ...await profile.json(), library: await library.json() };
 }
 
 async function restoreSession() {
   const token = sessionStorage.getItem(tokenKey);
-  if (!token) return;
+  if (!token) return true;
+  const revision = ++sessionRevision;
   try {
-    const res = await fetchProfile(token);
-    if (res.status === 401 || res.status === 403) {
-      if (sessionStorage.getItem(tokenKey) === token) {
-        signOut();
-        showToast("Сеанс завершён", res.status === 403 ? "Аккаунт заблокирован." : "Войдите снова.", true);
-      }
-      return;
+    const profile = await fetchAccount(token);
+    if (revision !== sessionRevision || sessionStorage.getItem(tokenKey) !== token) return false;
+    if (!signedInUser) {
+      selectedUserId = profile.id;
+      resetLibraryFilters();
     }
-    if (!res.ok) throw new Error();
-    const profile = await res.json();
-    if (sessionStorage.getItem(tokenKey) !== token) return;
-    if (!signedInUser) selectedUserId = profile.id;
     signedInUser = profile;
     renderAll();
+    return true;
   } catch {
-    if (sessionStorage.getItem(tokenKey) === token) {
+    if (revision === sessionRevision) {
       showToast("Не удалось проверить сеанс", "Попробуйте обновить данные.", true);
     }
+    return false;
   }
 }
 
@@ -223,12 +246,8 @@ loginForm.addEventListener("submit", async event => {
       return;
     }
     const { access_token: token } = await res.json();
-    const profileRes = await fetchProfile(token);
-    if (!profileRes.ok) {
-      loginError.textContent = profileRes.status === 403 ? "Аккаунт заблокирован." : "Не удалось подтвердить вход. Попробуйте снова.";
-      return;
-    }
-    const profile = await profileRes.json();
+    const profile = await fetchAccount(token);
+    sessionRevision++;
     sessionStorage.setItem(tokenKey, token);
     signedInUser = profile;
     selectUser(profile.id);
@@ -254,23 +273,44 @@ registrationDialog.addEventListener("close", () => {
   registrationError.textContent = "";
 });
 
-function currentPlayer() {
-  return users.find(user => user.id === selectedUserId);
+function viewingOwnLibrary() {
+  return signedInUser !== null && selectedUserId === signedInUser.id;
 }
 
+function currentPlayer() {
+  return viewingOwnLibrary() ? signedInUser : users.find(user => user.id === selectedUserId);
+}
+
+function showMyLibrary() {
+  selectUser(signedInUser?.id ?? null);
+}
+
+const playersDialog = document.getElementById("playersDialog");
+
 function selectUser(id) {
+  if (selectedUserId !== id) resetLibraryFilters();
   selectedUserId = id;
-  resetLibraryFilters();
-  document.getElementById("playersDialog").close();
+  playersDialog.close();
   renderAll();
   switchTab("library");
 }
 
-function openPlayers() {
-  document.getElementById("playerSearch").value = "";
-  renderPlayers();
-  document.getElementById("playersDialog").showModal();
-  document.getElementById("playerSearch").focus();
+async function openPlayers() {
+  const input = document.getElementById("playerSearch");
+  const tree = document.getElementById("playerTree");
+  input.value = "";
+  tree.textContent = "Загружаем игроков…";
+  document.getElementById("usersCount").textContent = "";
+  playersDialog.showModal();
+  input.focus();
+  try {
+    const response = await fetch(`${API}/users`, { signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error();
+    users = await response.json();
+    renderPlayers();
+  } catch {
+    tree.textContent = "Не удалось загрузить игроков.";
+  }
 }
 
 function renderFilters(id, filters, selected, onSelect, mobileId, counts) {
@@ -322,27 +362,16 @@ viewButtons.forEach(button => {
   });
 });
 
-async function loadAll() {
+async function loadCatalog() {
   const dot = document.getElementById("apiDot");
   const refresh = document.getElementById("refreshGames");
   try {
-    const [usersRes, gamesRes] = await Promise.all([
-      fetch(`${API}/users`),
-      fetch(`${API}/games`)
-    ]);
-    if (!usersRes.ok || !gamesRes.ok) throw new Error("API error");
-
-    [users, games] = await Promise.all([usersRes.json(), gamesRes.json()]);
-
+    const gamesRes = await fetch(`${API}/games`, { signal: AbortSignal.timeout(20000) });
+    if (!gamesRes.ok) throw new Error();
+    games = await gamesRes.json();
     dot.className = "dot online";
     refresh.title = "В сети · Обновить данные";
 
-    if (users.length && !users.some(u => u.id === selectedUserId)) {
-      selectedUserId = users[0].id;
-      resetLibraryFilters();
-    } else if (!users.length) {
-      selectedUserId = null;
-    }
     renderAll();
     return true;
   } catch (err) {
@@ -419,7 +448,8 @@ function renderPlayers() {
   const query = document.getElementById("playerSearch").value.toLowerCase().trim();
   document.getElementById("usersCount").textContent = users.length;
   const tree = document.getElementById("playerTree");
-  tree.innerHTML = users.map(user => {
+  tree.innerHTML = users.map(player => {
+    const user = player.id === signedInUser?.id ? signedInUser : player;
     const items = getUserLibraryItems(user);
     const matching = items.filter(item => item.game.title.toLowerCase().includes(query));
     if (!user.username.toLowerCase().includes(query) && !matching.length) return "";
@@ -430,7 +460,6 @@ function renderPlayers() {
           <small>${query && matching.length ? matching.map(item => escapeHtml(item.game.title)).join(", ") : "Игр в коллекции · " + items.length}</small>
         </span>
       </button>
-      <button class="icon-btn delete" aria-label="Удалить игрока ${escapeHtml(user.username)}" onclick="deleteUser(${user.id})">${icon("trash")}</button>
     </div>`;
   }).join("") || `<p class="empty-state">${query ? "Совпадений нет" : "Игроков пока нет"}</p>`;
 }
@@ -449,7 +478,8 @@ function renderLibrary() {
   const player = currentPlayer();
   const items = getUserLibraryItems(player);
   const collection = document.getElementById("libraryCollection");
-  collection.hidden = !player;
+  const ownLibrary = viewingOwnLibrary();
+  collection.hidden = !player || (!ownLibrary && !items.length);
   const starting = !items.length;
   collection.classList.toggle("starting", starting);
   document.getElementById("starterHeading").hidden = !starting;
@@ -473,23 +503,35 @@ function renderLibrary() {
   const average = rated.length
     ? (rated.reduce((sum, item) => sum + item.rating, 0) / rated.length).toLocaleString("ru", { maximumFractionDigits: 1 })
     : "—";
+  const emptyMessage = ownLibrary
+    ? "Выбери первую игру из подборки или найди её в каталоге."
+    : "У этого игрока пока нет игр.";
   profile.innerHTML = `<div class="profile">
     <button class="player-link" onclick="openPlayers()" title="Выбрать игрока">
       <span class="avatar">${escapeHtml(player.username.slice(0, 2).toUpperCase())}</span>
       ${escapeHtml(player.username)} ${icon("chevron")}
     </button>
-    <h1>${signedInUser?.id === player.id ? "Моя библиотека" : "Библиотека игрока"}</h1>
-    ${starting ? `<p class="first-game">Выбери первую игру из подборки или найди её в каталоге.</p>` : `<dl class="stats">
+    <h1>${ownLibrary ? "Моя библиотека" : "Библиотека игрока"}</h1>
+    ${starting ? `<p class="first-game">${emptyMessage}</p>` : `<dl class="stats">
       <div><dt>Игр</dt><dd>${items.length}</dd></div>
       <div><dt>Часов</dt><dd>${hours.toLocaleString("ru")}</dd></div>
       <div><dt>Ср. оценка</dt><dd>${average}</dd></div>
       <div><dt>Уровень</dt><dd>${10 + items.length * 2 + Math.floor(hours / 10)}</dd></div>
     </dl>`}
     <div class="actions">
-      <button class="btn btn-primary" onclick="openGame()">${icon("add")} Добавить игру</button>
-      ${games.length ? `<button class="btn btn-ghost" onclick="goToRawgSearch()">${icon("search")} Найти в RAWG</button>` : ""}
+      ${ownLibrary ? `
+        <button class="btn btn-primary" onclick="openGame()">${icon("add")} Добавить игру</button>
+        ${games.length ? `<button class="btn btn-ghost" onclick="goToRawgSearch()">${icon("search")} Найти в RAWG</button>` : ""}
+      ` : `
+        <span>Только просмотр</span>
+        <button class="btn btn-ghost" onclick="showMyLibrary()">${signedInUser ? "Моя библиотека" : "На главную"}</button>
+      `}
     </div>
   </div>`;
+  if (collection.hidden) {
+    libraryGrid.replaceChildren();
+    return;
+  }
   document.getElementById("collectionTitle").textContent = starting ? "Статус при добавлении" : "Коллекция";
   document.getElementById("mobileStatus").setAttribute("aria-label", starting ? "Статус при добавлении" : "Статус прохождения");
   librarySearch.placeholder = starting ? "Поиск в подборке" : "Поиск по библиотеке";
@@ -537,7 +579,7 @@ function renderSuggestions(query) {
   const year = game => game.release_year || Number(game.released?.slice(0, 4)) || 0;
   if (librarySort.value === "title") matches.sort((a, b) => a.title.localeCompare(b.title, "ru", { numeric: true }));
   if (librarySort.value === "year") matches.sort((a, b) => year(b) - year(a));
-  if (librarySort.value === "rating") matches.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  if (librarySort.value === "rating") matches.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
   if (!source.length) {
     libraryGrid.innerHTML = `<div class="empty-state">${recommendationsLoading ? "Загружаем игры…" : "Подборка недоступна. Попробуй обновить её или найти игру в RAWG."}</div>`;
     return;
@@ -549,7 +591,10 @@ function renderSuggestions(query) {
 function renderCollection() {
   const query = librarySearch.value.trim().toLowerCase();
   const items = getUserLibraryItems(currentPlayer());
-  if (!items.length) return renderSuggestions(query);
+  if (!items.length) {
+    if (viewingOwnLibrary()) renderSuggestions(query);
+    return;
+  }
   const filtered = items.filter(item =>
     (activeStatus === "all" || item.status === activeStatus) &&
     (libraryGenre === "all" || item.game.genre === libraryGenre) &&
@@ -574,7 +619,7 @@ function renderCollection() {
           <span>${icon("clock")} ${item.hours_played || 0} ч</span>
           ${item.rating != null ? `<span class="rating">${icon("star")} ${item.rating}</span>` : ""}
         </div>
-        ${item.id != null ? `<button class="edit" aria-label="Изменить прогресс в ${escapeHtml(game.title)}" onclick="openGame(${game.id})">${icon("edit")}</button>` : ""}
+        ${viewingOwnLibrary() && item.id != null ? `<button class="edit" aria-label="Изменить прогресс в ${escapeHtml(game.title)}" onclick="openGame(${game.id})">${icon("edit")}</button>` : ""}
       </div>
     </article>`;
   }).join("") || `<div class="empty-state">Игр по этим параметрам нет.
@@ -584,21 +629,21 @@ function renderCollection() {
 function storeCard(game, fromRawg, starter = false) {
   const inCatalog = fromRawg && games.find(g => g.rawg_id === game.rawg_id);
   const gameId = fromRawg ? inCatalog?.id : game.id;
-  const owned = getUserLibraryItems(currentPlayer()).some(item => item.game.id === gameId);
+  const owned = getUserLibraryItems(signedInUser).some(item => item.game.id === gameId);
   const genre = fromRawg ? genreLabel(game.genres?.[0] || "") : genres[game.genre];
   const year = game.release_year || game.released?.slice(0, 4);
   let action;
-  if (starter) {
+  if (!signedInUser) {
+    action = '<button class="btn btn-ghost" onclick="openLogin()">Войти в аккаунт</button>';
+  } else if (starter) {
     const click = gameId ? `openGame(${gameId})` : `openSuggestion(${game.rawg_id})`;
     action = `<button class="quick-add" onclick="${click}" title="Добавить в библиотеку" aria-label="Добавить ${escapeHtml(game.title)} в библиотеку">${icon("add")}</button>`;
   } else if (owned) {
     action = '<span class="owned">В библиотеке</span>';
   } else if (fromRawg && !inCatalog) {
     action = `<button class="btn btn-ghost" onclick="importRawgGame(${game.rawg_id}, this)">+ В каталог</button>`;
-  } else if (!currentPlayer()) {
-    action = '<button class="btn btn-ghost" onclick="openRegistration()">Создать аккаунт</button>';
   } else {
-    action = `<button class="btn btn-ghost" onclick="openGame(${gameId})">${icon("add")} В библиотеку</button>`;
+    action = `<button class="btn btn-ghost" onclick="openGame(${gameId})">${icon("add")} В мою библиотеку</button>`;
   }
   return `<article class="card">
     ${cover(game)}
@@ -610,7 +655,6 @@ function storeCard(game, fromRawg, starter = false) {
       </div>
       <div class="card-actions">
         ${action}
-        ${fromRawg || starter ? "" : `<button class="icon-btn delete" aria-label="Удалить из каталога" onclick="deleteGame(${game.id})">${icon("trash")}</button>`}
       </div>
     </div>
   </article>`;
@@ -676,13 +720,10 @@ registrationForm.addEventListener("submit", async event => {
       registrationError.textContent = "Ошибка сервера. Попробуйте зарегистрироваться позже.";
       return;
     }
-    const { id, username } = await res.json();
-    selectedUserId = id;
-    resetLibraryFilters();
+    const { username } = await res.json();
     registrationDialog.close();
     showToast("Аккаунт создан", `Игрок ${username} зарегистрирован.`);
-    if (!signedInUser) openLogin(payload.email);
-    loadAll();
+    openLogin(payload.email);
   } catch {
     registrationError.textContent = "Не удалось получить ответ сервера. Проверьте подключение.";
   } finally {
@@ -691,36 +732,76 @@ registrationForm.addEventListener("submit", async event => {
   }
 });
 
-async function deleteUser(userId) {
-  const target = users.find(u => u.id === userId);
-  if (!target || !confirm(`Удалить игрока ${target.username} и его библиотеку?`)) return;
-  document.getElementById("playersDialog").close();
-  const res = await fetch(`${API}/users/${userId}`, {
-    method: "DELETE"
-  });
-  if (res.ok) {
-    if (signedInUser?.id === userId) signOut();
-    if (selectedUserId === userId) selectedUserId = null;
-    showToast("Игрок удалён", target.username);
-    loadAll();
+const profileDialog = document.getElementById("profileDialog");
+const profileForm = document.getElementById("profileForm");
+const profileError = document.getElementById("profileError");
+
+function openProfile() {
+  if (!signedInUser) return;
+  profileForm.elements.username.value = signedInUser.username;
+  profileForm.elements.email.value = signedInUser.email;
+  profileError.textContent = "";
+  profileDialog.showModal();
+}
+
+profileDialog.addEventListener("cancel", event => {
+  if (profileForm.elements.username.disabled) event.preventDefault();
+});
+
+async function changeProfile(remove) {
+  if (!signedInUser || profileForm.elements.username.disabled) return;
+  const changes = {};
+  if (remove) {
+    if (!confirm("Удалить свой аккаунт и все записи в библиотеке? Это действие необратимо.")) return;
   } else {
-    showToast("Ошибка удаления игрока", `Сервер вернул статус ${res.status}`, true);
+    for (const [field, value] of new FormData(profileForm)) {
+      if (value !== signedInUser[field]) changes[field] = value;
+    }
+    if (!Object.keys(changes).length) {
+      profileDialog.close();
+      return;
+    }
+  }
+  profileError.textContent = "";
+  for (const control of profileForm.elements) control.disabled = true;
+  try {
+    const res = await privateRequest("/users/me", remove ? { method: "DELETE" } : {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(changes)
+    });
+    if (!res.ok) {
+      const errors = {
+        409: "Никнейм или почта уже заняты.",
+        422: "Проверь никнейм и адрес электронной почты."
+      };
+      profileError.textContent = errors[res.status] || "Не удалось изменить профиль.";
+      return;
+    }
+    if (remove) {
+      signOut();
+      switchTab("library");
+      showToast("Аккаунт удалён", "Сеанс завершён.");
+      return;
+    }
+    const profile = await res.json();
+    sessionRevision++;
+    Object.assign(signedInUser, profile);
+    profileDialog.close();
+    renderAll();
+    showToast("Профиль обновлён", profile.username);
+  } catch {
+    profileError.textContent = "Не удалось сохранить изменения. Проверь подключение.";
+  } finally {
+    for (const control of profileForm.elements) control.disabled = false;
   }
 }
 
-async function deleteGame(gameId) {
-  const target = games.find(g => g.id === gameId);
-  if (!target || !confirm(`Удалить «${target.title}» из каталога?`)) return;
-  const res = await fetch(`${API}/games/${gameId}`, {
-    method: "DELETE"
-  });
-  if (res.ok) {
-    showToast("Игра удалена", target.title);
-    loadAll();
-  } else {
-    showToast("Ошибка удаления игры", `Сервер вернул статус ${res.status}`, true);
-  }
-}
+profileForm.addEventListener("submit", event => {
+  event.preventDefault();
+  changeProfile(false);
+});
+document.getElementById("deleteAccount").onclick = () => changeProfile(true);
 
 const gameDialog = document.getElementById("gameDialog");
 const gameForm = document.getElementById("gameForm");
@@ -757,6 +838,7 @@ function syncGameForm() {
 }
 
 function openSuggestion(rawgId) {
+  if (!viewingOwnLibrary()) return;
   const game = recommendedGames.find(item => item.rawg_id === rawgId);
   if (!game) return;
   pendingRawgId = rawgId;
@@ -769,20 +851,26 @@ function openSuggestion(rawgId) {
 
 function openGame(gameId) {
   pendingRawgId = null;
-  if (!currentPlayer()) {
-    openRegistration();
+  if (!signedInUser) {
+    openLogin();
     return;
   }
-  if (!games.length) {
-    goToRawgSearch();
-    return;
+  if (!viewingOwnLibrary()) {
+    if (document.getElementById("view-store").hidden) return;
+    showMyLibrary();
   }
-  picker.replaceChildren(...games.map(game => new Option(game.title, game.id)));
-  if (gameId) picker.value = gameId;
-  else {
-    const owned = getUserLibraryItems(currentPlayer());
+  const owned = getUserLibraryItems(signedInUser);
+  if (gameId) {
+    const selected = owned.find(item => item.game.id === gameId)?.game || games.find(game => game.id === gameId);
+    if (!selected) return;
+    picker.replaceChildren(new Option(selected.title, gameId));
+  } else if (games.length) {
+    picker.replaceChildren(...games.map(game => new Option(game.title, game.id)));
     const firstNew = games.find(game => !owned.some(item => item.game.id === game.id));
     if (firstNew) picker.value = firstNew.id;
+  } else {
+    goToRawgSearch();
+    return;
   }
   document.getElementById("gamePicker").hidden = Boolean(gameId);
   document.getElementById("gameTitle").textContent = gameId ? picker.selectedOptions[0].text : "Игра из каталога";
@@ -791,10 +879,12 @@ function openGame(gameId) {
 }
 
 async function changeEntry(remove) {
+  if (!viewingOwnLibrary() || picker.disabled) return;
+  const accountId = signedInUser.id;
   const entry = selectedEntry();
   if (remove && (!entry || !confirm("Убрать игру из библиотеки?"))) return;
   const method = remove ? "DELETE" : entry ? "PATCH" : "POST";
-  const url = entry ? `${API}/user-games/${entry.id}` : `${API}/user-games`;
+  const path = entry ? `/user-games/${entry.id}` : "/user-games";
   const data = {
     status: statusInput.value,
     hours_played: Number(hoursInput.value),
@@ -809,7 +899,6 @@ async function changeEntry(remove) {
       return;
     }
   } else if (method === "POST") {
-    data.user_id = selectedUserId;
     data.game_id = Number(picker.value);
   }
   gameError.textContent = "";
@@ -833,34 +922,43 @@ async function changeEntry(remove) {
       renderStore();
       renderRecommendations();
     }
-    const response = await fetch(url, {
+    if (signedInUser?.id !== accountId) return;
+    const response = await privateRequest(path, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: remove ? undefined : JSON.stringify(data),
-      signal: AbortSignal.timeout(20000)
+      body: remove ? undefined : JSON.stringify(data)
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       gameError.textContent = typeof error.detail === "string" ? error.detail : "Не удалось обновить библиотеку.";
+      if (response.status === 404 || response.status === 409) {
+        gameDialog.close();
+        showToast("Библиотека изменилась", gameError.textContent, true);
+        await restoreSession();
+      }
       return;
     }
-    if (method === "PATCH" && data.rating === null) {
-      const updated = await response.json();
-      if (updated.rating !== null) {
-        gameError.textContent = "Сервер сохранил прежнюю оценку. Снять её не удалось.";
-        await loadAll();
-        return;
-      }
+    const saved = remove ? null : await response.json();
+    if (signedInUser?.id !== accountId) return;
+    if (method === "PATCH" && data.rating === null && saved.rating !== null) {
+      gameError.textContent = "Не удалось снять оценку.";
+      await restoreSession();
+      return;
     }
-    const title = picker.selectedOptions[0].text;
-    if (!entry) resetLibraryFilters();
-    const loaded = await loadAll();
-    gameDialog.close();
-    if (loaded) {
-      showToast(remove ? "Игра удалена из библиотеки" : "Библиотека обновлена", title);
+    sessionRevision++;
+    const library = signedInUser.library;
+    if (remove) {
+      signedInUser.library = library.filter(item => item.id !== entry.id);
     } else {
-      showToast("Изменения сохранены", "Обнови страницу для загрузки библиотеки.", true);
+      const index = library.findIndex(item => item.id === saved.id);
+      if (index >= 0) library[index] = saved;
+      else library.push(saved);
     }
+    if (!entry || !signedInUser.library.length) resetLibraryFilters();
+    const title = picker.selectedOptions[0].text;
+    gameDialog.close();
+    renderAll();
+    showToast(remove ? "Игра удалена из библиотеки" : "Библиотека обновлена", title);
   } catch {
     gameError.textContent = "Проверьте подключение и попробуйте снова.";
   } finally {
@@ -917,6 +1015,7 @@ async function searchRawg() {
 }
 
 async function importRawgGame(rawgId, btn) {
+  if (!signedInUser) return openLogin();
   if (btn) {
     btn.disabled = true;
     btn.textContent = "Импорт…";
@@ -935,7 +1034,7 @@ async function importRawgGame(rawgId, btn) {
 
     const created = await res.json();
     showToast("Игра импортирована", `«${created.title}» добавлена в каталог`);
-    await loadAll();
+    await loadCatalog();
   } catch (err) {
     showToast("Ошибка сети", err.message, true);
     if (btn) {
@@ -945,12 +1044,36 @@ async function importRawgGame(rawgId, btn) {
   }
 }
 
+async function refreshLibrary() {
+  if (!await restoreSession()) return false;
+  if (!selectedUserId || viewingOwnLibrary()) return true;
+  const id = selectedUserId;
+  try {
+    const response = await fetch(`${API}/users/${id}`, { signal: AbortSignal.timeout(20000) });
+    if (response.status === 404 && selectedUserId === id) {
+      showMyLibrary();
+      showToast("Игрок не найден", "Профиль больше недоступен.", true);
+      return false;
+    }
+    if (!response.ok) throw new Error();
+    const player = await response.json();
+    if (selectedUserId !== id) return false;
+    users = users.map(user => user.id === id ? player : user);
+    renderLibrary();
+    return true;
+  } catch {
+    showToast("Ошибка обновления", "Не удалось загрузить библиотеку игрока.", true);
+    return false;
+  }
+}
+
 const refreshButton = document.getElementById("refreshGames");
 refreshButton.addEventListener("click", async () => {
   refreshButton.disabled = true;
   refreshButton.classList.add("loading");
   try {
-    const [loaded] = await Promise.all([loadAll(), restoreSession()]);
+    const [loaded, restored] = await Promise.all([loadCatalog(), refreshLibrary()]);
+    if (!restored) return;
     if (loaded) {
       showToast("Данные обновлены", "Каталог и библиотека синхронизированы.");
     } else {
@@ -963,9 +1086,9 @@ refreshButton.addEventListener("click", async () => {
 });
 
 renderLibrary();
-loadAll();
+loadCatalog();
 loadRecommendations();
 restoreSession();
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") restoreSession();
+  if (document.visibilityState === "visible" && !document.querySelector("dialog[open]")) restoreSession();
 });

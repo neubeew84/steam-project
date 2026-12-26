@@ -60,7 +60,9 @@ body:has(dialog[open]) { overflow: hidden; }
 .btn-ghost { background: var(--control); border: 1px solid #ffffff12; }
 .btn-ghost:hover, .icon-btn:hover { background: #33383a; color: white; }
 .icon-btn { width: 40px; color: var(--muted); flex: none; }
-.btn-danger, .delete:hover { color: var(--danger); background: #fd626214; }
+.btn-danger { color: var(--danger); background: #fd626214; }
+#deleteAccount { margin-top: 24px; color: var(--danger); }
+#deleteAccount:hover { text-decoration: underline; }
 .text-btn { color: var(--muted); font-size: 14px; }
 .text-btn:hover, .password-toggle:hover { color: var(--accent); }
 .wide { width: 100%; }
