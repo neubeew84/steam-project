@@ -80,3 +80,16 @@ def get_current_admin(user: CurrentUser) -> UserORM:
     )
 
 UserAdminDep = Annotated[UserORM, Depends(get_current_admin)]
+
+def get_user_or_404(user_id: int, session: Session = Depends(get_db)) -> UserORM:
+    user = session.get(UserORM, user_id)
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Пользователь не найден"
+        )
+
+    return user
+
+TargetUserDep = Annotated[UserORM, Depends(get_user_or_404)]

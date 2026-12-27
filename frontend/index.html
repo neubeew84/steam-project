@@ -127,7 +127,18 @@
       <span data-icon="search"></span>
       <input id="playerSearch" type="search" aria-label="Поиск игроков и игр" placeholder="Поиск игроков и игр" oninput="renderPlayers()" />
     </div>
+    <p id="playerNotice" role="status"></p>
     <div id="playerTree"></div>
+  </dialog>
+
+  <dialog class="modal-box" id="blockUserDialog" aria-labelledby="blockUserTitle" aria-describedby="blockUserWarning">
+    <h2 id="blockUserTitle">Заблокировать игрока?</h2>
+    <p id="blockUserWarning">Игрок <strong id="blockUsername"></strong> не сможет войти в аккаунт. Библиотека и прогресс сохранятся. Снять блокировку в приложении пока нельзя.</p>
+    <p class="form-error" id="blockUserError" role="alert"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" id="cancelBlock" autofocus onclick="this.closest('dialog').close()">Отмена</button>
+      <button type="button" class="btn btn-danger" id="confirmBlock">Заблокировать</button>
+    </div>
   </dialog>
 
   <dialog class="modal-box" id="profileDialog" aria-labelledby="profileTitle">

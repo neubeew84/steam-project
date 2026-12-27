@@ -8,6 +8,7 @@ let rawgSearchRevision = 0;
 let selectedUserId = null;
 let activeGenre = "all";
 const tokenKey = "gamevault.accessToken";
+const blockedPlayersKey = "gamevault.blockedPlayers";
 let signedInUser = null;
 let sessionRevision = 0;
 
@@ -40,6 +41,7 @@ const paths = {
   add: "M5 12h14M12 5v14",
   edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
+  block: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM5 5l14 14",
   arrow: "M4 12h16M13 5l7 7-7 7"
 };
 
@@ -156,10 +158,12 @@ function openLogin(email = "") {
 function signOut() {
   sessionRevision++;
   sessionStorage.removeItem(tokenKey);
+  sessionStorage.removeItem(blockedPlayersKey);
   signedInUser = null;
   selectedUserId = null;
   users = [];
   playerSearch.value = "";
+  playerNotice.textContent = "";
   playerTree.replaceChildren();
   usersCount.textContent = "";
   resetLibraryFilters();
@@ -190,10 +194,11 @@ async function privateRequest(path, { adminOnly = false, ...options } = {}, toke
   if (response.status === 403) {
     const { detail } = await response.clone().json().catch(() => ({}));
     if (detail !== "Пользователь заблокирован") {
-      if (!adminOnly) return response;
+      if (!adminOnly || detail !== "Требуются права администратора") return response;
       if (sessionStorage.getItem(tokenKey) === token && isAdmin()) {
         signedInUser.is_admin = false;
         sessionRevision++;
+        playersDialog.close();
         renderAll();
         showToast("Доступ ограничен", "Требуются права администратора.", true);
       }
@@ -318,6 +323,11 @@ const playersDialog = document.getElementById("playersDialog");
 const playerSearch = document.getElementById("playerSearch");
 const playerTree = document.getElementById("playerTree");
 const usersCount = document.getElementById("usersCount");
+const playerNotice = document.getElementById("playerNotice");
+const blockUserDialog = document.getElementById("blockUserDialog");
+const blockUserError = document.getElementById("blockUserError");
+const confirmBlock = document.getElementById("confirmBlock");
+const cancelBlock = document.getElementById("cancelBlock");
 let playersRequestId = 0;
 
 function selectUser(id) {
@@ -332,16 +342,25 @@ async function openPlayers() {
   if (!signedInUser) return openLogin();
   const requestId = ++playersRequestId;
   playerSearch.value = "";
+  playerNotice.textContent = "";
   playerSearch.disabled = true;
   playerTree.textContent = "Загружаем игроков…";
   usersCount.textContent = "";
+  playersDialog.classList.toggle("moderating", isAdmin());
   playersDialog.showModal();
   try {
     const response = await privateRequest("/users");
     if (!response.ok) throw new Error();
     const players = await response.json();
     if (!playersDialog.open || requestId !== playersRequestId) return;
+    // UserRead omits is_active. Keep only confirmed blocks for this tab's session.
     users = players;
+    if (isAdmin()) {
+      const blocked = new Set(JSON.parse(sessionStorage.getItem(blockedPlayersKey) || "[]"));
+      for (const player of users) {
+        if (player.is_active == null && blocked.has(player.id)) player.is_active = false;
+      }
+    }
     playerSearch.disabled = false;
     playerSearch.focus();
     renderPlayers();
@@ -349,6 +368,57 @@ async function openPlayers() {
     if (playersDialog.open && requestId === playersRequestId) {
       playerTree.textContent = "Не удалось загрузить игроков.";
     }
+  }
+}
+
+blockUserDialog.addEventListener("cancel", event => {
+  if (confirmBlock.disabled) event.preventDefault();
+});
+
+function confirmPlayerBlock(id) {
+  if (!isAdmin() || id === signedInUser.id || !playersDialog.open || confirmBlock.disabled) return;
+  const player = users.find(item => item.id === id);
+  if (!player || player.is_active === false) return;
+  document.getElementById("blockUsername").textContent = player.username;
+  blockUserError.textContent = "";
+  confirmBlock.onclick = () => blockPlayer(player);
+  blockUserDialog.showModal();
+}
+
+async function blockPlayer(player) {
+  if (!isAdmin() || player.id === signedInUser.id || !blockUserDialog.open || confirmBlock.disabled) return;
+  confirmBlock.disabled = cancelBlock.disabled = true;
+  confirmBlock.textContent = "Блокируем…";
+  try {
+    const response = await privateRequest(`/admin/users/${player.id}/block`, { method: "PATCH", adminOnly: true });
+    if (!response) return;
+    const result = await response.json().catch(() => ({}));
+    if (!blockUserDialog.open || !isAdmin()) return;
+    if (response.status === 404) {
+      users = users.filter(item => item.id !== player.id);
+      playerNotice.textContent = "Игрок не найден. Возможно, аккаунт удалён.";
+      if (selectedUserId === player.id) {
+        selectedUserId = signedInUser.id;
+        resetLibraryFilters();
+        renderLibrary();
+      }
+    } else if (response.ok && result.id === player.id && result.is_active === false) {
+      player.is_active = false;
+      const blocked = users.filter(item => item.is_active === false).map(item => item.id);
+      sessionStorage.setItem(blockedPlayersKey, JSON.stringify(blocked));
+      playerNotice.textContent = `Игрок ${player.username} заблокирован.`;
+    } else {
+      blockUserError.textContent = typeof result.detail === "string" ? result.detail : "Не удалось подтвердить блокировку.";
+      return;
+    }
+    blockUserDialog.close();
+    renderPlayers();
+    playerSearch.focus();
+  } catch {
+    blockUserError.textContent = "Не удалось получить ответ сервера. Проверь подключение и попробуй снова.";
+  } finally {
+    confirmBlock.disabled = cancelBlock.disabled = false;
+    confirmBlock.textContent = "Заблокировать";
   }
 }
 
@@ -463,6 +533,8 @@ async function loadRecommendations(notify = false) {
 
 function renderAll() {
   if (!isAdmin()) {
+    if (signedInUser) sessionStorage.removeItem(blockedPlayersKey);
+    blockUserDialog.close();
     clearRawgResults();
     deleteGameDialog.close();
     if (pendingRawgId !== null) {
@@ -500,13 +572,19 @@ function renderPlayers() {
     const items = getUserLibraryItems(user);
     const matching = items.filter(item => item.game.title.toLowerCase().includes(query));
     if (!user.username.toLowerCase().includes(query) && !matching.length) return "";
+    const canModerate = isAdmin() && user.id !== signedInUser.id;
+    const blocked = canModerate && user.is_active === false;
     return `<div class="player-row">
       <button class="player" aria-pressed="${user.id === selectedUserId}" onclick="selectUser(${user.id})">
         <span class="avatar">${escapeHtml(user.username.slice(0, 2).toUpperCase())}</span>
         <span>${escapeHtml(user.username)}
           <small>${query && matching.length ? matching.map(item => escapeHtml(item.game.title)).join(", ") : "Игр в коллекции · " + items.length}</small>
+          ${blocked ? '<small class="blocked-status">Заблокирован</small>' : ""}
         </span>
       </button>
+      ${canModerate && !blocked ? `<button type="button" class="btn block-player" aria-haspopup="dialog"
+        title="Заблокировать игрока" aria-label="Заблокировать игрока ${escapeHtml(user.username)}"
+        onclick="confirmPlayerBlock(${user.id})">${icon("block")}<span>Заблокировать</span></button>` : ""}
     </div>`;
   }).join("") || `<p class="empty-state">${query ? "Совпадений нет" : "Игроков пока нет"}</p>`;
 }

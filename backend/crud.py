@@ -216,3 +216,29 @@ def authenticate_user(session: Session, payload: UserLogin) -> UserORM:
         ) 
 
     return user
+
+def set_user_active(session: Session, admin_id: int, user: UserORM, is_active: bool) -> UserORM:
+    if (user.id == admin_id) and (not is_active):
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя заблокировать собственный аккаунт"
+        )
+    
+    user.is_active = is_active
+    session.commit()
+    return user
+
+def set_user_admin(session: Session, admin_id: int, user: UserORM, is_admin: bool) -> UserORM:
+    if admin_id == user.id and (not is_admin):
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя снять административные права с самого себя"
+        )
+    if not user.is_active and is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя назначить заблокированного пользователя администратором"
+        )
+    user.is_admin = is_admin
+    session.commit()
+    return user
