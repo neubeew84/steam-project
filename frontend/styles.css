@@ -393,7 +393,7 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
 .card-actions .btn, .owned { flex: 1; min-height: 40px; }
 .card-actions .btn { white-space: normal; }
 .delete-game:hover, .delete-game:focus-visible, #confirmGameDelete:hover { background: #fd626225; color: var(--danger); }
-#deleteGameWarning, #blockUserWarning { line-height: 1.55; overflow-wrap: anywhere; }
+#deleteGameWarning, #actionWarning { line-height: 1.55; overflow-wrap: anywhere; }
 .unavailable { color: var(--muted); font-size: 14px; padding-block: 10px; }
 .owned { padding-block: 9px; font-size: 14px; }
 .catalog-head { margin-top: 8px; }
@@ -480,9 +480,9 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
 .modal-actions { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
 .modal-actions .btn { flex: 1; min-height: 44px; }
 .modal-actions .btn-primary { flex: 1.6; }
-#playersDialog .section-head { margin: 0 0 16px; }
+#playersDialog .section-head, #managePlayerDialog .section-head { margin: 0 0 16px; }
 #playersDialog.moderating { width: min(530px, calc(100% - 28px)); }
-#playersDialog h2 { margin: 0; }
+#playersDialog h2, #managePlayerDialog h2 { margin: 0; }
 #playerNotice:not(:empty) { margin-top: 14px; color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
 #playerTree { margin-block: 16px; overflow: auto; max-height: 45vh; }
 .player-row, .player { display: flex; align-items: center; gap: 12px; }
@@ -490,15 +490,26 @@ nav { gap: clamp(16px, 2.3vw, 38px); }
 .player:hover, .player[aria-pressed="true"] { background: var(--control); }
 .player small { display: block; font-weight: 400; }
 .player .blocked-status { color: var(--danger); font-weight: 600; }
-.block-player { flex: none; color: var(--muted); font-size: 13px; padding: 8px 10px; gap: 6px; }
-.block-player svg { width: 17px; height: 17px; }
-.block-player:hover, .block-player:focus-visible, #confirmBlock:hover {
-  color: var(--danger);
-  background: #fd626219;
-}
+.player .admin-status { color: var(--accent); font-weight: 600; }
+.manage-player { flex: none; color: var(--muted); font-size: 13px; padding: 8px 10px; gap: 6px; }
+.manage-player svg { width: 17px; height: 17px; }
+.manage-player:hover, .manage-player:focus-visible { background: var(--control); color: var(--accent); }
+#managePlayerDialog { width: min(480px, calc(100% - 28px)); }
+#managePlayerDialog .section-head { flex-wrap: nowrap; }
+.managed-player { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#playerActions h3 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px; margin: 20px 0 10px; }
+#playerActions h3 span { color: var(--muted); font-size: 13px; font-weight: 500; }
+.action-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.action-options .btn { flex: 1 0 auto; max-width: 100%; white-space: normal; }
+#managePlayerDialog .btn-danger:hover { background: #fd626225; }
+#promotionHint { display: block; }
+#actionTitle { margin: 20px 0 10px; }
+#actionWarning { color: var(--muted); }
+#actionNotice:not(:empty) { margin-top: 16px; font-size: 14px; }
+#actionNotice:not(.form-error) { color: var(--accent); }
 @media (max-width: 500px) {
-  .block-player span { display: none; }
-  .block-player { width: 42px; background: var(--control); }
+  .manage-player span { display: none; }
+  .manage-player { width: 42px; background: var(--control); }
 }
 .toast-container {
   position: fixed;

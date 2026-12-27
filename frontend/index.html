@@ -131,14 +131,37 @@
     <div id="playerTree"></div>
   </dialog>
 
-  <dialog class="modal-box" id="blockUserDialog" aria-labelledby="blockUserTitle" aria-describedby="blockUserWarning">
-    <h2 id="blockUserTitle">Заблокировать игрока?</h2>
-    <p id="blockUserWarning">Игрок <strong id="blockUsername"></strong> не сможет войти в аккаунт. Библиотека и прогресс сохранятся. Снять блокировку в приложении пока нельзя.</p>
-    <p class="form-error" id="blockUserError" role="alert"></p>
-    <div class="modal-actions">
-      <button type="button" class="btn btn-ghost" id="cancelBlock" autofocus onclick="this.closest('dialog').close()">Отмена</button>
-      <button type="button" class="btn btn-danger" id="confirmBlock">Заблокировать</button>
+  <dialog class="modal-box" id="managePlayerDialog" aria-labelledby="manageTitle managedName">
+    <div class="section-head">
+      <h2 id="manageTitle">Управление игроком</h2>
+      <button type="button" class="icon-btn" id="closeManagement" aria-label="Закрыть" autofocus><span data-icon="close"></span></button>
     </div>
+    <div class="managed-player">
+      <span class="avatar" id="managedAvatar" aria-hidden="true"></span>
+      <strong id="managedName"></strong>
+    </div>
+    <div id="playerActions">
+      <h3>Доступ <span id="accessStatus"></span></h3>
+      <div class="action-options">
+        <button type="button" class="btn btn-ghost" data-action="unblock">Разблокировать</button>
+        <button type="button" class="btn btn-danger" data-action="block">Заблокировать</button>
+      </div>
+      <h3>Роль <span id="roleStatus"></span></h3>
+      <div class="action-options">
+        <button type="button" class="btn btn-ghost" data-action="promote">Назначить администратором</button>
+        <button type="button" class="btn btn-danger" data-action="demote">Снять права администратора</button>
+      </div>
+      <small id="promotionHint" hidden>Сначала разблокируй игрока, чтобы назначить его администратором.</small>
+    </div>
+    <div id="playerConfirmation" hidden>
+      <h3 id="actionTitle"></h3>
+      <p id="actionWarning"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="cancelAction">Отмена</button>
+        <button type="button" class="btn" id="confirmAction" aria-describedby="actionWarning"></button>
+      </div>
+    </div>
+    <p id="actionNotice" role="status"></p>
   </dialog>
 
   <dialog class="modal-box" id="profileDialog" aria-labelledby="profileTitle">
